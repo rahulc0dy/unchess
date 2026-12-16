@@ -41,7 +41,7 @@ buffering/agile_event_flushing=true
 
 [online]
 
-server_url=""
+server_url="wss://unchess-server.onrender.com"
 
 [rendering]
 
