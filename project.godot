@@ -47,7 +47,7 @@ buffering/agile_event_flushing=true
 [online]
 
 server_url="wss://unchess-server.onrender.com"
-api_url=""
+api_url="https://uncastle-api.onrender.com"
 google_web_client_id="534456294124-a24fka1lek5ch8ofvnch6o74lru05u93.apps.googleusercontent.com"
 
 [rendering]

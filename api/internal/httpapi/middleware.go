@@ -7,7 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
+	"sync/atomic"
 )
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -40,7 +40,36 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 // clientIP is the address Render's proxy saw: the entry `hops` from the right
 // of X-Forwarded-For (entries further left are whatever the client sent).
 // With too few entries, or hops 0, it is the connection's peer address.
-var xffSeen sync.Once
+var xffLogged atomic.Int32
+
+// logProxyShape describes the proxy headers of the first few forwarded
+// requests, to check TRUSTED_PROXY_HOPS against what Render really sends:
+// the kind of each entry and the names of other client-address headers,
+// never an address.
+func logProxyShape(r *http.Request, parts []string) {
+	if len(parts) == 0 || xffLogged.Add(1) > 5 {
+		return
+	}
+	kinds := make([]string, len(parts))
+	for i, p := range parts {
+		ip := net.ParseIP(p)
+		switch {
+		case ip == nil:
+			kinds[i] = "invalid"
+		case ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast():
+			kinds[i] = "private"
+		default:
+			kinds[i] = "public"
+		}
+	}
+	var others []string
+	for _, h := range []string{"True-Client-IP", "CF-Connecting-IP", "X-Real-IP", "Forwarded", "CF-Ray"} {
+		if r.Header.Get(h) != "" {
+			others = append(others, h)
+		}
+	}
+	log.Printf("proxy headers: X-Forwarded-For %d entries %v; also %v", len(parts), kinds, others)
+}
 
 func clientIP(r *http.Request, hops int) string {
 	if hops > 0 {
@@ -50,10 +79,7 @@ func clientIP(r *http.Request, hops int) string {
 				parts = append(parts, strings.TrimSpace(p))
 			}
 		}
-		xffSeen.Do(func() {
-			// Checks the proxy chain once at deploy: the count only, never addresses.
-			log.Printf("first request: %d X-Forwarded-For entries (TRUSTED_PROXY_HOPS=%d)", len(parts), hops)
-		})
+		logProxyShape(r, parts)
 		if len(parts) >= hops {
 			if ip := net.ParseIP(parts[len(parts)-hops]); ip != nil {
 				return ip.String()
