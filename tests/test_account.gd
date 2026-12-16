@@ -9,6 +9,9 @@ const BACKUPS := "user://test_account_backup_"
 
 const FakeApi := preload("res://tests/fake_account_api.gd")
 
+const GAME := {"mode": "uno", "time_control": "blitz_5_0", "outcome": "win", "reason": "checkmate", "opponent_rating": 1200,
+	"moves": 30, "duration_ms": 200000, "elo_after": 1216, "created_at": 1800000000, "pgn": "e4"}
+
 var api: FakeApi
 var signin: FakeSignIn
 
@@ -65,7 +68,7 @@ func _guest_progress(coins: int, level: int) -> void:
 	var b: LocalBackend = Services.backend
 	b.data.user.coins = coins
 	b.data.user.level = level
-	b.data.games.append({"mode": "standard", "result": "win"})
+	b.data.games.append(GAME.duplicate())
 	b.save()
 
 
@@ -80,7 +83,7 @@ func _doc(coins: int, level: int) -> Dictionary:
 	d.user.coins = coins
 	d.user.level = level
 	d.user.username = "Rahul_1"
-	d.games = [{"mode": "uno", "result": "win"}]
+	d.games = [GAME.duplicate()]
 	return d
 
 
@@ -356,3 +359,34 @@ func test_full_history_fits_the_cloud_limit(t) -> void:
 	t.eq(int((doc.transactions as Array).back().amount), LocalBackend.MAX_TRANSACTIONS - 1, "the newest coin record is kept")
 	t.eq(b.data.games.size(), LocalBackend.MAX_GAMES, "the phone keeps its full history")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_account_full.json"))
+
+
+## Another phone updates the account while this one is choosing: this phone's
+## progress must survive, and the choice is shown again with the new numbers.
+func test_keep_phone_conflict_never_overwrites_guest(t) -> void:
+	_setup()
+	var uid := api.seed_save("g-alice", "Rahul_1", _doc(500, 7))
+	_guest_progress(50, 2)
+	await Account.sign_in()
+	api.saves[uid] = {"revision": 9, "data": _doc(900, 8)}
+	t.eq(await Account.resolve_progress(true), "conflict")
+	t.eq(_guest_file_coins(), 50, "this phone's progress is untouched")
+	t.eq(Account.state, "choose_progress", "still choosing")
+	t.eq(Account.progress_choice().account.coins, 900, "with the account's new numbers")
+	t.eq(await Account.resolve_progress(true), "", "choosing again works")
+	t.eq(int(api.saves[uid].data.user.coins), 50)
+	_teardown()
+
+
+## Two phones sign in to a brand-new account at once: the second one's upload
+## meets the first one's save and must not overwrite its own guest progress.
+func test_new_account_conflict_offers_choice(t) -> void:
+	_setup()
+	_guest_progress(50, 2)
+	await Account.sign_in()
+	var uid := Account.uid
+	api.saves[uid] = {"revision": 1, "data": _doc(300, 4)}     # the other phone got there first
+	t.eq(await Account.choose_username("Rahul_1"), "")
+	t.eq(Account.state, "choose_progress", "the player chooses, as when both have progress")
+	t.eq(_guest_file_coins(), 50, "this phone's progress is untouched")
+	_teardown()

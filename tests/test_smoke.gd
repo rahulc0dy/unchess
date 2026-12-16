@@ -483,3 +483,173 @@ func test_toast_never_takes_touches(t) -> void:
 	t.ok(blocking.is_empty(), "every part of a toast ignores input (%d don't)" % blocking.size())
 	host.queue_free()
 	await _frames(1)
+
+
+# ---------------------------------------------------------------- account screens
+
+const AccountTests := preload("res://tests/test_account.gd")
+const FakeApi := preload("res://tests/fake_account_api.gd")
+var _saved_account := {}
+
+
+func _use_test_account() -> FakeApi:
+	_use_test_save()
+	_saved_account = {"api": Account.api, "provider": Account.provider, "cfg": Account.cfg_path, "guest": Account.guest_save,
+		"prefix": Account.save_prefix, "backup": Account.backup_prefix}
+	var api := FakeApi.new(Account)
+	Account.api = api
+	Account.provider = AccountTests.FakeSignIn.new()
+	Account.cfg_path = "user://test_smoke_account.cfg"
+	Account.guest_save = "user://test_smoke.json"
+	Account.save_prefix = "user://test_smoke_save_"
+	Account.backup_prefix = "user://test_smoke_backup_"
+	Account.state = "signed_out"
+	Account.uid = ""
+	Account.username = ""
+	Account.sync = null
+	return api
+
+
+func _end_test_account() -> void:
+	while UiKit.close_top_sheet():
+		pass
+	Account.state = "signed_out"
+	Account.uid = ""
+	Account.sync = null
+	Online.set_account("")
+	Account.api = _saved_account.api
+	Account.provider = _saved_account.provider
+	Account.cfg_path = _saved_account.cfg
+	Account.guest_save = _saved_account.guest
+	Account.save_prefix = _saved_account.prefix
+	Account.backup_prefix = _saved_account.backup
+	for f in DirAccess.get_files_at("user://"):
+		if f.begins_with("test_smoke"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + f))
+	_use_test_save()
+
+
+func _wait_for(cond: Callable, frames := 240) -> bool:
+	for i in frames:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return cond.call()
+
+
+func _tap_text(n: Node, text: String) -> bool:
+	var c := _find_with_label(n, text, func(_c): return true)
+	if c == null:
+		return false
+	await _tap(c)
+	return true
+
+
+func _first_line_edit(n: Node) -> LineEdit:
+	if n is LineEdit and (n as LineEdit).is_visible_in_tree():
+		return n
+	for c in n.get_children():
+		var e := _first_line_edit(c)
+		if e:
+			return e
+	return null
+
+
+func _top_sheet(host: Node) -> Node:
+	for i in range(host.get_child_count() - 1, -1, -1):
+		var c := host.get_child(i)
+		if c.has_meta("dismiss") and not c.is_queued_for_deletion():
+			return c
+	return host
+
+
+func test_profile_signed_out_shows_sign_in(t) -> void:
+	_use_test_account()
+	var old := await _phone_window()
+	var inst: Control = await _show("profile")
+	t.ok(_has_label(inst, "Sign in with Google"), "the profile offers Google sign-in")
+	t.ok(_has_label(inst, "Keep your progress on every phone"), "and says why")
+	t.ok(_first_line_edit(inst) != null, "a guest can still edit their name")
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+	_end_test_account()
+
+
+func test_sign_in_flow_screens(t) -> void:
+	var api := _use_test_account()
+	var uid := api.seed_save("g-alice", "x", AccountTests.new()._doc(500, 7))
+	api.users[uid].username = null              # an account that never picked a name
+	Services.backend.data.user.coins = 40      # this phone has progress too
+	Services.backend.data.games.append(AccountTests.GAME.duplicate())
+	Services.backend.save()
+	var old := await _phone_window()
+	var inst: Control = await _show("profile")
+	t.ok(await _tap_text(inst, "Sign in with Google"), "tap the sign-in card")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Choose your username")), "the username sheet opens")
+	var edit := _first_line_edit(_top_sheet(inst))
+	if t.ok(edit != null, "with a name field"):
+		edit.text = "Rahul_1"
+	t.ok(await _tap_text(inst, "Use this name"), "submit the name")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Which progress do you want?")), "then the progress choice")
+	t.ok(_has_label(inst, "This account: level 7 · 500 coins"), "showing the account's progress")
+	t.ok(_has_label(inst, "This phone: level 1 · 40 coins"), "and this phone's")
+	t.ok(await _tap_text(inst, "Use account progress"), "pick the account's progress")
+	t.ok(await _wait_for(func(): return Account.is_signed_in() and _has_label(inst, "Signed in with Google")), "the card shows the account")
+	t.ok(_has_label(inst, "Rahul_1"), "with its name")
+	t.eq(_first_line_edit(inst), null, "which can't be edited")
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+	_end_test_account()
+
+
+func test_delete_needs_confirmation(t) -> void:
+	var api := _use_test_account()
+	await Account.sign_in()
+	await Account.choose_username("Rahul_1")
+	var uid := Account.uid
+	var old := await _phone_window()
+	var inst: Control = await _show("profile")
+	t.ok(await _tap_text(inst, "Signed in with Google"), "open the account sheet")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Sign out")), "it offers sign out")
+	t.ok(await _tap_text(inst, "Delete account"), "tap delete")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Delete your account?")), "a confirmation comes first")
+	t.ok(api.users.has(uid), "nothing deleted yet")
+	var ok := _find_with_label(inst, "Delete account", func(c): return c is Button)
+	if t.ok(ok != null, "with a Delete account button"):
+		await _tap(ok)
+	t.ok(await _wait_for(func(): return not api.users.has(uid)), "confirming deletes the account")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Sign in with Google")), "and the profile is a guest's again")
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+	_end_test_account()
+
+
+func test_dismissing_username_sheet_signs_out(t) -> void:
+	_use_test_account()
+	var old := await _phone_window()
+	var inst: Control = await _show("profile")
+	await _tap_text(inst, "Sign in with Google")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Choose your username")), "the username sheet opens")
+	UiKit.close_top_sheet()                    # Android back, or a tap outside
+	t.ok(await _wait_for(func(): return Account.state == "signed_out"), "backing out signs out")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Sign in with Google")), "and the card offers sign-in again")
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+	_end_test_account()
+
+
+func test_home_refreshes_when_account_progress_arrives(t) -> void:
+	_use_test_account()
+	var inst: Control = await _show("menu")
+	Services.backend.data.user.username = "Zed_9"      # as a pull writes it, quietly
+	Account.synced_from_other_device.emit()
+	Account.progress_changed.emit()
+	t.ok(await _wait_for(func(): return _has_label(inst, "Zed_9")), "Home shows the account's progress")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Progress updated from your other device")), "and says where it came from")
+	inst.queue_free()
+	await _frames(1)
+	_end_test_account()

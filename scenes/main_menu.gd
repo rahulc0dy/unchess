@@ -2,9 +2,15 @@ extends Control
 ## Home: who you are, a big way into a game, your modes and today's quests.
 
 
+var _toast_after_build := ""
+
+
 func _ready() -> void:
 	var p: Dictionary = Services.backend.profile()
 	var content := UiKit.screen(self, "Home", {"tab": "menu", "header": _header(p)})
+	if _toast_after_build != "":
+		UiKit.toast(self, _toast_after_build)
+		_toast_after_build = ""
 	content.add_child(_hero())
 	var rows: Array = []
 	if Online.has_game():
@@ -24,12 +30,22 @@ func _ready() -> void:
 	content.add_child(UiKit.group(rows))
 	if not Online.message.is_connected(_on_online_message):
 		Online.message.connect(_on_online_message)
+		Account.progress_changed.connect(_on_account_progress)
+		Account.synced_from_other_device.connect(_on_synced_elsewhere)
 	content.add_child(UiKit.section("Modes"))
 	content.add_child(_modes(p))
 	content.add_child(UiKit.section("Today", "Resets at midnight"))
 	content.add_child(_today(p))
 	# idempotent: claims at most once per day, also when the app stays open past midnight
 	_claim_login.call_deferred()
+
+
+func _on_synced_elsewhere() -> void:
+	_toast_after_build = "Progress updated from your other device"
+
+
+func _on_account_progress() -> void:
+	_rebuild.call_deferred()
 
 
 func on_back() -> void:

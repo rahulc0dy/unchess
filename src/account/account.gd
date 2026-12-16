@@ -192,12 +192,35 @@ func resolve_progress(keep_phone: bool) -> String:
 		backup.close()
 	var guest := LocalBackend.new(guest_save)
 	guest.load()
-	sync.set_revision(_account_rev)
-	var e := await sync.push(guest)
+	var e := await _upload_guest(guest, _account_rev)
 	if e != "":
 		return e if e in ["no_network", "conflict"] else _fail(e)
 	_move_guest_into_account(guest)
 	return _finish()
+
+
+## Puts the guest's progress on the account over revision `base`. Never writes
+## the server's answer into the guest save: on a conflict the account's newer
+## copy becomes the one offered in the progress choice.
+func _upload_guest(guest: LocalBackend, base: int) -> String:
+	var r := await api.request(HTTPClient.METHOD_PUT, "/v1/save", {"base_revision": base, "data": CloudSync.cloud_doc(guest.data)})
+	match int(r.status):
+		200:
+			sync.set_revision(int(r.body.get("revision", 0)))
+			return ""
+		409:
+			if r.body.get("data") is Dictionary:
+				_account_doc = r.body.data
+				_account_rev = int(r.body.get("revision", 0))
+				return "conflict"
+			return "server_error"
+		401:
+			return "no_session"
+		413:
+			return "too_large"
+		0:
+			return "no_network"
+	return "server_error"
 
 
 func _progress_step() -> String:
@@ -205,12 +228,14 @@ func _progress_step() -> String:
 	var guest := LocalBackend.new(guest_save)
 	guest.load()
 	if not _has_save:
-		sync.set_revision(0)
-		var e := await sync.push(guest)
-		if e != "":
+		var e := await _upload_guest(guest, 0)
+		if e == "":
+			_move_guest_into_account(guest)
+			return _finish()
+		if e != "conflict":
 			return _fail(e)
-		_move_guest_into_account(guest)
-		return _finish()
+		_set_state("choose_progress")      # another phone saved first: the player chooses
+		return ""
 	var r := await api.request(HTTPClient.METHOD_GET, "/v1/save")
 	if int(r.status) != 200 or not (r.body.get("data") is Dictionary):
 		return _fail(_error_of(r) if int(r.status) != 200 else "server_error")

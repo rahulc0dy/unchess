@@ -1,6 +1,7 @@
 extends SceneTree
 ## Dev tool: renders each screen with a demo profile and saves PNGs.
-##   godot --path . --resolution 720x1280 -s tests/tools/screenshot.gd -- <out_dir>
+##   godot --path . --resolution 720x1280 -s tests/tools/screenshot.gd -- <out_dir> [account]
+## With "account", only the sign-in screens (against an in-memory accounts service).
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -35,6 +36,10 @@ func _run() -> void:
 	var last := MatchConfig.new()
 	last.mode = "standard"
 	S.last_config = last
+	if OS.get_cmdline_user_args().has("account"):
+		await _account_shots(S, path, out)
+		quit()
+		return
 	for key in ["menu", "setup", "quests", "achievements", "profile", "shop"]:
 		change_scene_to_file(S.SCENES[key])
 		await _shot(key, out)
@@ -68,3 +73,60 @@ func _run() -> void:
 		gm.submit(0, {"type": "resign"})
 		await _shot("results_" + mode, out, 1.0)
 	quit()
+
+
+## Profile signed out, the username and progress sheets, then signed in.
+func _account_shots(S: Node, guest_path: String, out: String) -> void:
+	var A: Node = root.get_node("Account")
+	var api: AccountApi = load("res://tests/fake_account_api.gd").new(A)
+	A.api = api
+	A.provider = load("res://tests/test_account.gd").FakeSignIn.new()
+	A.cfg_path = "user://screenshot_account.cfg"
+	A.guest_save = guest_path
+	A.save_prefix = "user://screenshot_save_"
+	A.backup_prefix = "user://screenshot_backup_"
+	var doc := LocalBackend._defaults()
+	doc.erase("settings")
+	doc.user.level = 7
+	doc.user.coins = 500
+	var uid: String = api.call("seed_save", "g-alice", "x", doc)
+	api.get("users")[uid].username = null
+	change_scene_to_file(S.SCENES.profile)
+	await _shot("profile_signed_out", out)
+	current_scene.call("_sign_in_tapped")
+	await _shot("account_username", out)
+	var edit: LineEdit = current_scene.find_children("*", "LineEdit", true, false).back()
+	edit.text = "Rahul_1"
+	_press("Use this name")
+	await _shot("account_progress", out)
+	_press("Use account progress")
+	await _shot("profile_signed_in", out, 1.0)
+	_press_row("Signed in with Google")
+	await _shot("account_sheet", out)
+	for f in DirAccess.get_files_at("user://"):
+		if f.begins_with("screenshot_"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + f))
+
+
+func _press(text: String) -> void:
+	for b in current_scene.find_children("*", "Button", true, false):
+		if (b as Button).text == text and (b as Button).is_visible_in_tree():
+			(b as Button).pressed.emit()
+			return
+	push_error("no button " + text)
+
+
+## Taps a UiKit row by its title (rows take taps through gui_input).
+func _press_row(title: String) -> void:
+	for l in current_scene.find_children("*", "Label", true, false):
+		if (l as Label).text == title:
+			var row: Control = l
+			while row and not row.gui_input.has_connections():
+				row = row.get_parent() as Control
+			for pressed in [true, false]:
+				var ev := InputEventMouseButton.new()
+				ev.button_index = MOUSE_BUTTON_LEFT
+				ev.pressed = pressed
+				row.gui_input.emit(ev)
+			return
+	push_error("no row " + title)
