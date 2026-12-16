@@ -80,6 +80,11 @@ func awaiting() -> String:
 	return a if a != "" else "move"
 
 
+## Is the side to move in check? (An online copy answers from the server's view.)
+func side_to_move_in_check() -> bool:
+	return board.in_check(board.side)
+
+
 func legal_moves() -> Array[int]:
 	if awaiting() != "move":
 		return []

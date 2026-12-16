@@ -1,0 +1,8 @@
+# Only what the server needs goes into the image.
+.git
+.godot
+.superpowers
+build
+docs
+tests
+*.apk

@@ -1,4 +1,4 @@
-# Chess RPG
+# Unchess
 
 A Godot 4.8 chess game with an RPG layer on top: **Standard**, **Dice** and **Uno Chess**, plus XP and levels, coins, daily, weekly and side quests, achievements, per-mode Elo with rank tiers, and a cosmetics shop.
 
@@ -13,7 +13,7 @@ It is built for Android phones in portrait, and also runs on desktop. v1 is offl
 godot --path .
 ```
 
-Open the project in the editor with `godot -e --path .`. Your progress is saved to `user://save.json`, which on Linux is `~/.local/share/godot/app_userdata/Chess RPG/save.json`.
+Open the project in the editor with `godot -e --path .`. Your progress is saved to `user://save.json`, which on Linux is `~/.local/share/godot/app_userdata/Unchess/save.json`.
 
 Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away, turn on **Profile → Settings → Unlock all modes**.
 
@@ -22,13 +22,13 @@ Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away
 The project exports a debug APK for arm64 and 32-bit ARM phones (Android 7 and newer):
 
 ```bash
-godot --headless --path . --export-debug "Android" build/chess-rpg.apk
+godot --headless --path . --export-debug "Android" build/unchess.apk
 ```
 
 Install it on a phone with USB debugging turned on:
 
 ```bash
-~/Android/Sdk/platform-tools/adb install -r build/chess-rpg.apk
+~/Android/Sdk/platform-tools/adb install -r build/unchess.apk
 ```
 
 This needs, once per machine:
@@ -36,7 +36,7 @@ This needs, once per machine:
 - The Android SDK in `~/Android/Sdk` with `platform-tools`, `build-tools;36.1.0` and `platforms;android-36`.
 - A JDK (OpenJDK 27 works) and a debug keystore. Godot reads their paths from `export/android/*` in the editor settings.
 
-The preset lives in `export_presets.cfg` (package `com.chessrpg.game`, portrait, vibrate permission only). For a Play Store release you need your own release keystore, a Gradle build to produce an AAB, and a new package name you own.
+The preset lives in `export_presets.cfg` (package `com.unchess.game`, app name Unchess, portrait, internet and vibrate permissions). For a Play Store release you need your own release keystore, a Gradle build to produce an AAB, and a new package name you own.
 
 ## Tests
 
@@ -59,6 +59,7 @@ The suite covers:
 - **Rewards:** economy, levels, Elo, quests and achievements.
 - **Saving:** save file handling, including corrupt files, midnight resets and clocks that move backwards.
 - **Screens:** every screen is built and run headless.
+- **Online:** what each player may see, the command whitelist, and a real server with real clients over loopback (`test_protocol`, `test_net`, `test_online_ui`). The loopback tests cover games, reconnects, timeouts and abuse.
 
 To render every screen to PNG files (this briefly opens a window and uses a throwaway save):
 
@@ -75,29 +76,84 @@ godot --path . --resolution 720x1280 -s tests/tools/screenshot.gd -- /tmp/shots
 | `src/ai/` | `ChessAI`: an alpha-beta search with quiescence, plus card and discard choices for Uno Chess. |
 | `src/meta/` | Data tables and pure rules: `Economy`, `Elo`, `QuestDefs`, `AchievementDefs`, `Cosmetics` and `GameResult`. |
 | `src/backend/` | The `Backend` interface and `LocalBackend` (a JSON save file). |
+| `src/net/` | Online play. `Protocol` covers message checks and per-player views. `MatchServer` and `NetRoom` are the server. `NetClient` is the connection, `MirrorMatch` the app's copy of an online game, and the `Online` autoload ties them together. |
+| `server/` | The dedicated server scene. The root `Dockerfile` and `render.yaml` deploy it. |
 | `scenes/` | UI only. Screens build their controls in code with `UiKit` (design tokens, widgets, screen frame, sheets). `Art` turns the SVG pieces and icons into textures at the phone's pixel density, and `Sfx` makes the sounds. |
 | `assets/` | Font, pieces, icons and the app icon (`tests/tools/make_icon.gd` regenerates it). |
 | `tests/` | The headless test runner and one test file per area. |
 
-## Going online later
+## Playing online
 
-The game is built so that multiplayer replaces parts instead of rewriting them:
+Two people can play any mode online: one picks **Friend online** in New game and shares the 6-letter code, and the other enters it under **Play a friend** on Home. Friend games are unrated for now. Accounts, matchmaking and online rewards come later, with accounts in Go.
 
-1. **Commands in, events out.** Players act only through `GameMatch.submit(seat, {type: "move", uci: "e2e4"})` and its other command types. Everything that happens comes back as plain-Dictionary events. A network layer can send both as JSON:
-   - The server runs the authoritative `GameMatch`.
-   - Clients send commands and render the events the server sends back.
-   - A `NetworkController` takes the place of `AIController` for the remote seat.
-2. **Seeded randomness.** Dice and deck shuffles use `SeededRng`, a portable xorshift32 seeded from `MatchConfig.seed`. A server, whether headless Godot or a Go port, reproduces every roll and shuffle exactly, so clients can't fake them. The computer opponent uses its own RNG and never disturbs the match RNG.
-3. **One backend gateway.** All coins, XP, Elo, quests, achievements and purchases go through `Backend`, and callers always `await` it. To go online:
-   - Write an `HttpBackend` that calls your Go service.
-   - Construct it in `src/services.gd` instead of `LocalBackend`.
-   - Have the server compute rewards from its own game record (`GameResult` shows the fields it needs) rather than trusting the client.
-4. **The save file mirrors the planned tables:** `user`, `games`, `user_achievements`, `user_quests`, `user_cosmetics` and `transactions`. Every change to coins or gems is a transaction row.
-5. **Where to run the game logic online.** You have two options:
-   - Run Godot headless as the match server and reuse `src/core` and `src/match` unchanged.
-   - Port the rules to Go and check the port against the same perft numbers and test positions.
+### How it works
 
-Gems, the season pass, tournaments and emotes already exist in the data model and the shop, marked "Coming soon". Real-money purchases need a store or payment integration and server-side receipt checks.
+- **The server is the referee.** A headless Godot server (`server/server_main.tscn`) runs the real `GameMatch` for every game. The same `src/core` and `src/match` code runs offline too, so the rules can't drift apart.
+- **Clients are not trusted.** Phones send commands such as `move` or `play_card`. The server:
+  - checks each command against a whitelist (`Protocol.sanitize_command`);
+  - takes the seat from the connection, never from the message;
+  - runs every clock itself;
+  - aborts a game if nobody makes a first move within a minute.
+- **Each player sees only their own view** (`Protocol.view_for`). It never includes the random seed, the deck order or the opponent's Uno hand, only a card count. Under Fog of War, the opponent's pieces and moves are hidden until the fog lifts.
+- **The app shows views; it does not decide them.** `MirrorMatch` fills itself from those views, so the game screen works the same as offline.
+- **Dropped connections:**
+  - The app reconnects by itself and the server gives the player their seat back.
+  - Anyone away for more than 60 s loses by abandonment.
+  - Clocks start once both players have moved, so you can share the code without losing time.
+
+### Security
+
+- **Identity:** each phone gets an anonymous guest token, 256 random bits. The server stores only its SHA-256 hash. The app keeps the token in its private storage and never logs it.
+- **Transport:** release builds connect only over `wss://` and check the certificate. Debug builds may also use `ws://` to this machine or a private network address, for testing.
+- **Server limits:**
+  - message size (2 KB) and message rate (closes floods)
+  - connections per address and in total
+  - time to finish the handshake and say hello, and time allowed idle
+  - new guests per address
+  - wrong codes per connection, per address and server-wide (stops code guessing)
+  - number of open rooms
+  - draw offers per game
+- **Codes:** room codes come from a secure random source, use no look-alike characters, and expire after 10 minutes.
+- **Tests:** `tests/test_net.gd` runs all of this over real sockets, junk and floods included.
+
+### Run a server
+
+```bash
+godot --headless --path . --scene res://server/server_main.tscn
+```
+
+It listens on port 8787. Environment variables:
+- `PORT`: the port to listen on.
+- `BIND`: the address to bind to.
+- `PROXIED=1`: set this behind a reverse proxy. Every connection then shares the proxy's address, so per-address limits are turned off; the other limits still apply.
+- `TLS_CERT` and `TLS_KEY`: PEM files, to serve `wss://` directly.
+
+To try it on your phone:
+1. Run the server on your computer.
+2. Install a **debug** APK on the phone.
+3. In Profile, open **Online server** and enter `ws://<your computer's LAN address>:8787`.
+
+### Deploy
+
+The root `Dockerfile` builds the server from source. It downloads the official Godot 4.8 binary and checks it against the release's published SHA-512, so no export step or build folder is needed.
+
+- **Render (free, set up):** `render.yaml` is a Blueprint for a free web service in Singapore. It builds on every push to `feat/multiplayer`.
+  - Render provides `wss://` and sets `PORT`; the Blueprint sets `PROXIED=1`.
+  - Free services sleep after 15 idle minutes. The first connection after that takes up to a minute while the server wakes, and the app keeps retrying meanwhile.
+  - A restart or redeploy ends games in progress.
+- **Oracle Cloud Always Free VM** (always on):
+  - Run the same image.
+  - Get a certificate with certbot and set `TLS_CERT` and `TLS_KEY`. Serving TLS directly keeps the per-address limits working.
+  - Open the port in the VM's firewall and in the cloud security list.
+
+Release builds connect only to **Online > Server Url** in Project Settings. Debug builds can override it in Profile.
+
+### Still to come
+
+- **Accounts:** guest tokens are ready to link to a Go account service later. The server keeps guests and games in memory, so a restart ends games in progress.
+- **Rewards and ratings:** all coins, XP, Elo, quests and purchases still go through `Backend`, and callers always `await` it. Online rewards need an `HttpBackend` that talks to the Go service. That service must compute rewards from the server's own game record (`GameResult` shows the fields) rather than from the client.
+- **Data model:** the save file mirrors the planned tables: `user`, `games`, `user_achievements`, `user_quests`, `user_cosmetics` and `transactions`.
+- **Not built yet:** gems, the season pass, tournaments and emotes already exist in the data model and the shop, marked "Coming soon". Real-money purchases need a store integration and server-side receipt checks.
 
 ## Rule decisions
 

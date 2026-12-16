@@ -1,11 +1,19 @@
 extends Control
 ## Game screen (portrait). Owns one GameMatch, one AIController per computer
 ## seat, and turns taps into match commands. All rules live in GameMatch.
+## Online, the match is a MirrorMatch: the server plays the rules and this
+## screen shows its views and sends the player's commands.
 
 const REASONS := {
 	"checkmate": "by checkmate", "stalemate": "by stalemate", "fifty": "by the 50-move rule",
 	"threefold": "by threefold repetition", "insufficient": "by insufficient material",
 	"timeout": "on time", "resign": "by resignation", "agreement": "by agreement",
+	"abandoned": "because a player left the game", "aborted": "before both players moved",
+}
+const SERVER_ERRORS := {
+	"not_your_turn": "Wait for your turn",
+	"no_game": "This game has ended",
+	"too_many_draw_offers": "You've offered enough draws this game",
 }
 const MODE_MIN_HEIGHT := {"standard": 20.0, "dice": 72.0, "uno": 136.0}   # uno: pill row 28 + 8 + hand 100
 const PILL_ROW_HEIGHT := 28.0
@@ -34,9 +42,18 @@ var _results_open := false
 var _refresh_queued := false
 var _dice_anim := 0.0
 var _flash := {}           # {text, color, until}
+var online := false
+var _opp_online := true
+var _opp_left := false
+var _rematch_offered := false
+var _rematch_btn: Button
 
 
 func _ready() -> void:
+	if Services.play_online and Protocol.valid_start(Online.game):
+		_ready_online(Online.game)
+		return
+	Services.play_online = false
 	cfg = Services.pending_config if Services.pending_config else Services.default_config()
 	Services.last_config = cfg
 	gm = GameMatch.create(cfg)
@@ -55,6 +72,90 @@ func _ready() -> void:
 	gm.start()
 	_refresh()
 	get_viewport().size_changed.connect(_layout_board)
+
+
+func _ready_online(start: Dictionary) -> void:
+	online = true
+	var seat := int(start.seat)
+	cfg = MatchConfig.new()
+	cfg.mode = str(start.mode)
+	cfg.time_control = str(start.tc)
+	cfg.rated = false
+	cfg.players = []
+	for s in 2:
+		cfg.players.append({"kind": "human" if s == seat else "remote", "name": str(start.names[s]), "difficulty": 0})
+	var m := MirrorMatch.for_seat(cfg, seat)
+	m.sender = Online.command
+	gm = m
+	gm.event.connect(_on_event)
+	human_seats = [seat]
+	_opp_online = bool(start.get("opponent_online", true))
+	_rematch_offered = bool(start.get("rematch", false))
+	Online.message.connect(_on_online_message)
+	Online.status_changed.connect(_on_online_status)
+	_build()
+	m.apply(start.view, [])
+	_refresh()
+	get_viewport().size_changed.connect(_layout_board)
+	if gm.over:
+		_show_results.call_deferred()
+
+
+func _on_online_message(msg: Dictionary) -> void:
+	var m := gm as MirrorMatch
+	match str(msg.t):
+		"update":
+			if msg.get("view") is Dictionary and msg.get("events", []) is Array:
+				m.apply(msg.view, msg.events)
+				_queue_refresh()
+		"rejected":
+			m.reject(str(msg.get("error", "")))
+		"presence":
+			_opp_online = bool(msg.get("online", true))
+			var opp := _seat_name(1 - m.my_seat)
+			_toast(("%s is back" % opp) if _opp_online else ("%s lost connection" % opp),
+				UiKit.FELT if _opp_online else UiKit.MUTED)
+		"rematch_offered":
+			_rematch_offered = true
+			_toast("%s wants a rematch" % _seat_name(1 - m.my_seat), UiKit.FELT)
+			_update_rematch_button()
+		"start":
+			# a rematch, or this game again after reconnecting
+			Services.play_online = true
+			UiKit.close_top_sheet()
+			get_tree().reload_current_scene.call_deferred()
+		"closed":
+			if str(msg.get("reason", "")) == "opponent_left":
+				_opp_left = true
+				if gm.over:
+					_toast("%s left" % _seat_name(1 - m.my_seat), UiKit.MUTED)
+				_update_rematch_button()
+		"error":
+			if str(msg.get("code", "")) == "replaced":
+				_toast("You opened this game on another device", UiKit.DANGER)
+
+
+func _on_online_status(status: String) -> void:
+	if status == "connecting" and not gm.over:
+		_toast("Reconnecting…", UiKit.MUTED)
+
+
+func _update_rematch_button() -> void:
+	if not is_instance_valid(_rematch_btn):
+		return
+	if _opp_left:
+		_rematch_btn.text = "Opponent left"
+		_rematch_btn.disabled = true
+	elif _rematch_btn.disabled:
+		_rematch_btn.text = "Waiting for %s" % _seat_name(1 - human_seats[0])
+	elif _rematch_offered:
+		_rematch_btn.text = "Accept rematch"
+
+
+func _leave_online() -> void:
+	Online.leave()
+	Services.play_online = false
+	Services.goto("menu")
 
 
 func viewer_seat() -> int:
@@ -113,7 +214,7 @@ func _build() -> void:
 	th.add_child(tv)
 	tv.add_child(UiKit.label(UiKit.mode_name(cfg.mode) + ("" if cfg.mode != "standard" else " chess"), UiKit.TITLE, UiKit.INK, "bold"))
 	var tc_text: String = TimeControls.ALL[cfg.time_control].label
-	tv.add_child(UiKit.label(tc_text + ("" if cfg.rated else ", unrated"), UiKit.SMALL, UiKit.MUTED))
+	tv.add_child(UiKit.label(tc_text + (", online" if online else "") + ("" if cfg.rated else ", unrated"), UiKit.SMALL, UiKit.MUTED))
 	th.add_child(UiKit.spacer())
 	th.add_child(UiKit.icon_button("handshake", _offer_draw, "Offer a draw"))
 	th.add_child(UiKit.icon_button("flag", _resign, "Resign"))
@@ -288,7 +389,7 @@ func _on_event(ev: Dictionary) -> void:
 	match ev.type:
 		"moved", "mirror_moved":
 			board_view.note_move(ev.uci, ev.piece)
-			if gm.board.in_check(gm.board.side) or gm.board.in_check(1 - gm.board.side):
+			if gm.side_to_move_in_check():
 				Services.sfx.play("check", 30)
 			else:
 				Services.sfx.play("capture" if int(ev.get("capture", 0)) != 0 else "move", 12)
@@ -312,6 +413,9 @@ func _on_event(ev: Dictionary) -> void:
 			_on_draw_offered(ev.seat)
 		"draw_declined":
 			_toast("Draw declined", UiKit.MUTED)
+		"rejected":
+			var err := str(ev.get("error", ""))
+			_toast(CARD_ERRORS.get(err, SERVER_ERRORS.get(err, "That isn't allowed right now")), UiKit.DANGER)
 		"turn_started":
 			if local_2p and cfg.mode == "uno" and not gm.over:
 				_curtain_label.text = "Pass the phone to %s" % _seat_name(ev.seat)
@@ -370,6 +474,8 @@ func _refresh_strips(viewer: int) -> void:
 		var parts: Array[String] = []
 		if pl.kind == "ai":
 			parts.append("Rating %d" % Elo.AI_RATING.get(int(pl.difficulty), 1200))
+		elif pl.kind == "remote" and (_opp_left or not _opp_online):
+			parts.append("Left" if _opp_left else "Reconnecting")
 		elif cfg.rated:
 			var r := int(Services.backend.profile().user.elo.get(cfg.mode, 1000))
 			parts.append("%s %d" % [Elo.tier(r), r])
@@ -447,7 +553,7 @@ func _refresh_status(viewer: int, my_turn: bool) -> void:
 			t = "Wild Promote: tap one of your pawns"
 		elif my_turn:
 			t = ("%s, your move" % _seat_name(seat)) if local_2p else "Your move"
-			if gm.board.in_check(gm.board.side):
+			if gm.side_to_move_in_check():
 				t += ". You're in check"
 		else:
 			t = "%s is thinking" % _seat_name(seat)
@@ -681,6 +787,14 @@ func _offer_draw() -> void:
 
 func _on_draw_offered(seat: int) -> void:
 	var other := 1 - seat
+	if online:
+		if seat == human_seats[0]:
+			_toast("Draw offered", UiKit.MUTED)
+		else:
+			UiKit.confirm(self, "%s offers a draw" % _seat_name(seat), "Do you accept?",
+				"Accept draw", func(): gm.submit(other, {"type": "accept_draw"}), false,
+				"Decline", func(): gm.submit(other, {"type": "decline_draw"}))
+		return
 	if cfg.players[other].kind == "ai":
 		# the computer accepts only when it is clearly worse
 		var b := gm.board
@@ -707,6 +821,12 @@ func _resign() -> void:
 
 
 func _leave() -> void:
+	if online:
+		if gm.over:
+			_leave_online()
+		else:
+			UiKit.confirm(self, "Leave the game?", "Leaving counts as resigning.", "Resign and leave", _leave_online, true)
+		return
 	if gm.over or not cfg.rated or human_seats.is_empty():
 		Services.goto("menu")
 		return
@@ -728,7 +848,9 @@ func _show_results() -> void:
 	var title := "Draw"
 	var color := UiKit.INK
 	var sound := "draw"
-	if local_2p or human_seats.is_empty():
+	if gm.result.reason == "aborted":
+		title = "Game aborted"
+	elif local_2p or human_seats.is_empty():
 		if w >= 0:
 			title = "%s wins" % _seat_name(w)
 			sound = "win"
@@ -785,21 +907,29 @@ func _show_results() -> void:
 	head.add_child(tl)
 	head.add_child(UiKit.label(reason.capitalize() if w < 0 else reason.left(1).to_upper() + reason.substr(1), UiKit.BODY, UiKit.MUTED))
 	if rows.is_empty():
-		body.add_child(UiKit.label("Unrated game, so no rewards or rating change.", UiKit.BODY, UiKit.MUTED, "text", true))
+		var why := "Friend games are unrated for now, so no rewards or rating change." if online else "Unrated game, so no rewards or rating change."
+		body.add_child(UiKit.label(why, UiKit.BODY, UiKit.MUTED, "text", true))
 	else:
 		body.add_child(UiKit.group(rows))
 	var h := UiKit.hbox(10)
 	body.add_child(h)
-	var home := UiKit.button("Home", func(): Services.goto("menu"))
+	var home := UiKit.button("Home", _leave_online if online else func(): Services.goto("menu"))
 	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(home)
 	var again := UiKit.button("Rematch", _rematch, "primary", "rotate-ccw")
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(again)
+	_rematch_btn = again
+	_update_rematch_button()
 	body.add_child(UiKit.button("Look at the board", sh.close, "ghost"))
 
 
 func _rematch() -> void:
+	if online:
+		Online.rematch()
+		_rematch_btn.disabled = true
+		_update_rematch_button()
+		return
 	var c := MatchConfig.from_dict(cfg.to_dict())
 	c.seed = randi()
 	Services.pending_config = c
