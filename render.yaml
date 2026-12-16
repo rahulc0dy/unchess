@@ -1,0 +1,18 @@
+# Render Blueprint: the online game server on Render's free plan.
+# Dashboard: New > Blueprint > pick this repo. Render builds the Dockerfile on
+# every push to the branch below and serves it at wss://<name>.onrender.com.
+services:
+  - type: web
+    name: unchess-server
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feat/multiplayer
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeploy: true
+    envVars:
+      # Render's proxy ends TLS, so every connection arrives from its address:
+      # per-address limits must be off (the other limits still apply).
+      - key: PROXIED
+        value: "1"

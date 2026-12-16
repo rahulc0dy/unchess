@@ -77,7 +77,7 @@ godot --path . --resolution 720x1280 -s tests/tools/screenshot.gd -- /tmp/shots
 | `src/meta/` | Data tables and pure rules: `Economy`, `Elo`, `QuestDefs`, `AchievementDefs`, `Cosmetics` and `GameResult`. |
 | `src/backend/` | The `Backend` interface and `LocalBackend` (a JSON save file). |
 | `src/net/` | Online play. `Protocol` covers message checks and per-player views. `MatchServer` and `NetRoom` are the server. `NetClient` is the connection, `MirrorMatch` the app's copy of an online game, and the `Online` autoload ties them together. |
-| `server/` | The dedicated server scene and its Dockerfile. |
+| `server/` | The dedicated server scene. The root `Dockerfile` and `render.yaml` deploy it. |
 | `scenes/` | UI only. Screens build their controls in code with `UiKit` (design tokens, widgets, screen frame, sheets). `Art` turns the SVG pieces and icons into textures at the phone's pixel density, and `Sfx` makes the sounds. |
 | `assets/` | Font, pieces, icons and the app icon (`tests/tools/make_icon.gd` regenerates it). |
 | `tests/` | The headless test runner and one test file per area. |
@@ -135,22 +135,18 @@ To try it on your phone:
 
 ### Deploy
 
-1. **Export the server:**
+The root `Dockerfile` builds the server from source. It downloads the official Godot 4.8 binary and checks it against the release's published SHA-512, so no export step or build folder is needed.
 
-   ```bash
-   godot --headless --path . --export-release "Linux Server" build/server/chess-server.x86_64
-   ```
+- **Render (free, set up):** `render.yaml` is a Blueprint for a free web service in Singapore. It builds on every push to `feat/multiplayer`.
+  - Render provides `wss://` and sets `PORT`; the Blueprint sets `PROXIED=1`.
+  - Free services sleep after 15 idle minutes. The first connection after that takes up to a minute while the server wakes, and the app keeps retrying meanwhile.
+  - A restart or redeploy ends games in progress.
+- **Oracle Cloud Always Free VM** (always on):
+  - Run the same image.
+  - Get a certificate with certbot and set `TLS_CERT` and `TLS_KEY`. Serving TLS directly keeps the per-address limits working.
+  - Open the port in the VM's firewall and in the cloud security list.
 
-   The result is a single 77 MB file. It runs on any 64-bit Linux, and `server/Dockerfile` wraps it in a small image.
-2. **Choose a host:**
-   - **Oracle Cloud Always Free VM** (always on):
-     - Run the binary as a service, or run the container.
-     - Get a certificate with certbot, then set `TLS_CERT` and `TLS_KEY`. Serving TLS directly keeps the per-address limits working.
-     - Open the port in the VM's firewall and in the cloud security list.
-   - **Render free web service** (fine for testing; it sleeps after 15 idle minutes):
-     - Render builds from git, and `build/` is git-ignored. So push the image to a registry, such as GitHub Container Registry, and deploy it as an image.
-     - Set `PROXIED=1`. Render provides `wss://` and sets `PORT`.
-3. **Point release builds at it:** in Project Settings, set **Online > Server Url** to your `wss://` address before exporting the APK. Release builds ignore the Profile setting.
+Release builds connect only to **Online > Server Url** in Project Settings. Debug builds can override it in Profile.
 
 ### Still to come
 
