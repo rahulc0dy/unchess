@@ -2,7 +2,7 @@
 # Runs the API tests against a throwaway Postgres in Docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-NAME=unchess-api-test
+NAME=uncastle-api-test
 if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
 	docker run --rm -d --name "$NAME" -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:17-alpine >/dev/null
 fi

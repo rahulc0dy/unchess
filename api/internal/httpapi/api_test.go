@@ -238,7 +238,7 @@ func TestUsernameRules(t *testing.T) {
 	for _, bad := range []string{"ab", "a b", "abcdefghijklmnopqrstu", "Rahul-1", "ünchess"} {
 		wantErr(t, e.do("POST", "/v1/me/username", s, map[string]string{"username": bad}, ""), 400, "invalid_username")
 	}
-	for _, res := range []string{"Admin", "unchess_x", "GUEST", "Support_Team", "system1"} {
+	for _, res := range []string{"Admin", "uncastle_x", "Unchess_1", "GUEST", "Support_Team", "system1"} {
 		wantErr(t, e.do("POST", "/v1/me/username", s, map[string]string{"username": res}, ""), 400, "reserved_username")
 	}
 	other, _ := e.signIn("g-b")

@@ -16,16 +16,16 @@ services:
       # per-address limits must be off (the other limits still apply).
       - key: PROXIED
         value: "1"
-      # Shared with unchess-api, which signs the account tickets this server
+      # Shared with uncastle-api, which signs the account tickets this server
       # checks. 64 hex characters; paste the same value into both services.
       - key: TICKET_SECRET
         sync: false
 
   # The accounts service (api/): Google sign-in, usernames, saves, tickets.
-  # Served at https://unchess-api.onrender.com. Secrets are set in the
+  # Served at https://uncastle-api.onrender.com. Secrets are set in the
   # dashboard (sync: false) and never committed.
   - type: web
-    name: unchess-api
+    name: uncastle-api
     runtime: docker
     plan: free
     region: singapore

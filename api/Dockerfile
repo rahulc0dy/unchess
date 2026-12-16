@@ -1,5 +1,5 @@
-# The Unchess accounts service. Render builds this on every push (see
-# render.yaml); locally: docker build -t unchess-api ./api
+# The Uncastle accounts service. Render builds this on every push (see
+# render.yaml); locally: docker build -t uncastle-api ./api
 #
 # Settings (environment): DATABASE_URL, GOOGLE_WEB_CLIENT_ID, TICKET_SECRET
 # (64 hex characters), PORT, TRUSTED_PROXY_HOPS (1 behind Render's proxy).

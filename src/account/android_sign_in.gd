@@ -1,10 +1,10 @@
 class_name AndroidSignIn
 extends SignInProvider
-## Android's own Google account sheet, through the UnchessSignIn plugin
-## (android_plugin/unchess_signin): signIn(web_client_id, nonce) answers with
+## Android's own Google account sheet, through the UncastleSignIn plugin
+## (android_plugin/uncastle_signin): signIn(web_client_id, nonce) answers with
 ## the signal sign_in_finished(ok, value), value being the ID token or an error.
 
-const SINGLETON := "UnchessSignIn"
+const SINGLETON := "UncastleSignIn"
 
 
 func _plugin() -> Object:

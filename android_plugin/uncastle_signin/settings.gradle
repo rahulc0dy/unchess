@@ -12,4 +12,4 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "unchess_signin"
+rootProject.name = "uncastle_signin"

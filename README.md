@@ -1,4 +1,4 @@
-# Unchess
+# Uncastle
 
 A Godot 4.8 chess game with an RPG layer on top: **Standard**, **Dice** and **Uno Chess**, plus XP and levels, coins, daily, weekly and side quests, achievements, per-mode Elo with rank tiers, and a cosmetics shop.
 
@@ -13,7 +13,7 @@ It is built for Android phones in portrait, and also runs on desktop. v1 is offl
 godot --path .
 ```
 
-Open the project in the editor with `godot -e --path .`. Your progress is saved to `user://save.json`, which on Linux is `~/.local/share/godot/app_userdata/Unchess/save.json`.
+Open the project in the editor with `godot -e --path .`. Your progress is saved to `user://save.json`, which on Linux is `~/.local/share/godot/app_userdata/Uncastle/save.json`.
 
 Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away, turn on **Profile → Settings → Unlock all modes**.
 
@@ -22,15 +22,15 @@ Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away
 The project exports a debug APK for arm64 and 32-bit ARM phones (Android 7 and newer):
 
 ```bash
-godot --headless --path . --install-android-build-template --export-debug "Android" build/unchess.apk
+godot --headless --path . --install-android-build-template --export-debug "Android" build/uncastle.apk
 ```
 
-The export is a Gradle build, because the Google sign-in sheet is an Android plugin (`android_plugin/unchess_signin`, packed by `addons/unchess_signin`). `--install-android-build-template` sets up `android/build/` the first time and can be left off afterwards. The first build downloads Gradle and the Android libraries, so it takes a few minutes.
+The export is a Gradle build, because the Google sign-in sheet is an Android plugin (`android_plugin/uncastle_signin`, packed by `addons/uncastle_signin`). `--install-android-build-template` sets up `android/build/` the first time and can be left off afterwards. The first build downloads Gradle and the Android libraries, so it takes a few minutes.
 
 Install it on a phone with USB debugging turned on:
 
 ```bash
-~/Android/Sdk/platform-tools/adb install -r build/unchess.apk
+~/Android/Sdk/platform-tools/adb install -r build/uncastle.apk
 ```
 
 This needs, once per machine:
@@ -41,12 +41,12 @@ This needs, once per machine:
 To change the sign-in plugin, rebuild it and commit the new AAR:
 
 ```bash
-cd android_plugin/unchess_signin && JAVA_HOME=~/.local/share/jdk/temurin-21 ./gradlew assembleRelease && cp build/outputs/aar/unchess_signin-release.aar ../../addons/unchess_signin/bin/
+cd android_plugin/uncastle_signin && JAVA_HOME=~/.local/share/jdk/temurin-21 ./gradlew assembleRelease && cp build/outputs/aar/uncastle_signin-release.aar ../../addons/uncastle_signin/bin/
 ```
 
 It compiles against `libs/godot-lib.template_release.aar`, copied from the export templates' `android_source.zip` (not committed).
 
-The preset lives in `export_presets.cfg` (package `com.unchess.game`, app name Unchess, portrait, internet and vibrate permissions). For a Play Store release you need your own release keystore and an AAB (`gradle_build/export_format`), and the release keystore's SHA-1 added to the Android client in Google Cloud.
+The preset lives in `export_presets.cfg` (package `com.uncastle.game`, app name Uncastle, portrait, internet and vibrate permissions). For a Play Store release you need your own release keystore and an AAB (`gradle_build/export_format`), and the release keystore's SHA-1 added to the Android client in Google Cloud.
 
 ## Tests
 

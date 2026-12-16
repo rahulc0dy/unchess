@@ -464,7 +464,7 @@ func test_connection_caps(t) -> void:
 func test_tls_is_terminated_by_the_server(t) -> void:
 	var crypto := Crypto.new()
 	var key := crypto.generate_rsa(2048)
-	var cert := crypto.generate_self_signed_certificate(key, "CN=localhost,O=Unchess Test,C=US")
+	var cert := crypto.generate_self_signed_certificate(key, "CN=localhost,O=Uncastle Test,C=US")
 	srv = MatchServer.new()
 	srv.listen(0, "127.0.0.1", TLSOptions.server(key, cert))
 	clients.clear()

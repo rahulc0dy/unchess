@@ -1,4 +1,4 @@
-// Command api is the Unchess accounts service: Google sign-in, usernames,
+// Command api is the Uncastle accounts service: Google sign-in, usernames,
 // saves and game tickets. Settings come from the environment (see config).
 package main
 

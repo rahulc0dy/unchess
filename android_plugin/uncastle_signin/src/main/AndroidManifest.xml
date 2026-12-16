@@ -3,7 +3,7 @@
     <application>
         <!-- Godot (plugin v2) loads the plugin named here. -->
         <meta-data
-            android:name="org.godotengine.plugin.v2.UnchessSignIn"
-            android:value="com.unchess.signin.UnchessSignIn" />
+            android:name="org.godotengine.plugin.v2.UncastleSignIn"
+            android:value="com.uncastle.signin.UncastleSignIn" />
     </application>
 </manifest>

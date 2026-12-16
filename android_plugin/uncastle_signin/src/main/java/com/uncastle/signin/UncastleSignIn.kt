@@ -1,4 +1,4 @@
-package com.unchess.signin
+package com.uncastle.signin
 
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
@@ -21,18 +21,18 @@ import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 
 /**
- * Android's own "Sign in with Google" sheet for Unchess.
+ * Android's own "Sign in with Google" sheet for Uncastle.
  *
  * signIn(webClientId, nonce) answers once with sign_in_finished(ok, value):
  * value is the Google ID token, or "cancelled", "no_account" or "error".
  * The token is only handed to the game, which sends it to the accounts
  * service; it is never logged or stored here.
  */
-class UnchessSignIn(godot: Godot) : GodotPlugin(godot) {
+class UncastleSignIn(godot: Godot) : GodotPlugin(godot) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    override fun getPluginName() = "UnchessSignIn"
+    override fun getPluginName() = "UncastleSignIn"
 
     override fun getPluginSignals() = setOf(
         SignalInfo("sign_in_finished", Boolean::class.javaObjectType, String::class.java)
@@ -99,6 +99,6 @@ class UnchessSignIn(godot: Godot) : GodotPlugin(godot) {
     }
 
     private companion object {
-        const val TAG = "UnchessSignIn"
+        const val TAG = "UncastleSignIn"
     }
 }

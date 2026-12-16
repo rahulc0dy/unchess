@@ -53,7 +53,7 @@ func request(method: HTTPClient.Method, path: String, body = null, as_session = 
 				return _err(409, "username_set")
 			if not RegEx.create_from_string("^[A-Za-z0-9_]{3,20}$").search(name):
 				return _err(400, "invalid_username")
-			if name.to_lower() in ["admin", "unchess", "guest"]:
+			if name.to_lower() in ["admin", "uncastle", "unchess", "guest"]:
 				return _err(400, "reserved_username")
 			for u in users.values():
 				if u.username != null and str(u.username).to_lower() == name.to_lower():

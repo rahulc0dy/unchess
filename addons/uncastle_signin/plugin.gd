@@ -6,7 +6,7 @@ var _export: EditorExportPlugin
 
 
 func _enter_tree() -> void:
-	_export = preload("res://addons/unchess_signin/export_plugin.gd").new()
+	_export = preload("res://addons/uncastle_signin/export_plugin.gd").new()
 	add_export_plugin(_export)
 
 

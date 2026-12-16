@@ -27,16 +27,29 @@ var play_online := false          # the game screen shows Online.game instead of
 func _enter_tree() -> void:
 	if Protocol.running_as_server():
 		return    # no player save or sounds on the game server
-	var save_path := "user://save.json"
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--save="):
-			save_path = a.trim_prefix("--save=")
-	backend = LocalBackend.new(save_path)
+	if not _under_test():
+		var here := OS.get_user_data_dir()
+		FormerName.carry_over(FormerName.old_dir(here), here)
+	backend = LocalBackend.new(startup_save_path())
 	backend.load()
 	sfx = Sfx.new()
 	add_child(sfx)
 	get_tree().root.size_changed.connect(fit_width)
 	fit_width.call_deferred()
+
+
+## The save the app opens at launch: the player's, a --save= one for tools,
+## or under tests one of their own.
+static func startup_save_path() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--save="):
+			return a.trim_prefix("--save=")
+	return "user://test_startup.json" if _under_test() else "user://save.json"
+
+
+static func _under_test() -> bool:
+	var script: Script = Engine.get_main_loop().get_script()
+	return script != null and script.resource_path.begins_with("res://tests/")
 
 
 ## Screens are designed 360 dp wide. Some Android phones add their own display

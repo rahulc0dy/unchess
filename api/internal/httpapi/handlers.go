@@ -23,7 +23,7 @@ var (
 	usernameRe = regexp.MustCompile(`^[A-Za-z0-9_]{3,20}$`)
 	devNameRe  = regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
 	// Names that start with these could pass for the game or its staff.
-	reservedPrefixes = []string{"admin", "unchess", "guest", "system", "moderator", "support", "staff", "official", "anonymous"}
+	reservedPrefixes = []string{"admin", "uncastle", "unchess", "guest", "system", "moderator", "support", "staff", "official", "anonymous"}
 	reservedNames    = map[string]bool{"mod": true, "mods": true, "root": true, "null": true, "undefined": true, "everyone": true, "player": true}
 )
 

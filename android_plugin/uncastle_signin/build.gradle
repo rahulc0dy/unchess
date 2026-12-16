@@ -1,6 +1,6 @@
-// Unchess sign-in: the Android account sheet (Credential Manager) as a Godot plugin.
+// Uncastle sign-in: the Android account sheet (Credential Manager) as a Godot plugin.
 // Build: JAVA_HOME=<jdk 21> ./gradlew assembleRelease, then copy
-// build/outputs/aar/unchess_signin-release.aar to addons/unchess_signin/bin/.
+// build/outputs/aar/uncastle_signin-release.aar to addons/uncastle_signin/bin/.
 // AGP and SDK levels match Godot 4.8's Android template (android_source.zip
 // config.gradle). Kotlin is newer than the template's 2.1.21 because googleid
 // 1.2.1 is compiled with Kotlin 2.4; apiVersion 2.1 keeps the plugin to the
@@ -10,13 +10,13 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.3.21'
 }
 
-// Keep in step with DEPENDENCIES in addons/unchess_signin/export_plugin.gd.
+// Keep in step with DEPENDENCIES in addons/uncastle_signin/export_plugin.gd.
 ext.credentialsVersion = '1.6.0'
 ext.googleIdVersion = '1.2.1'
 ext.coroutinesVersion = '1.10.2'
 
 android {
-    namespace 'com.unchess.signin'
+    namespace 'com.uncastle.signin'
     compileSdk 36
     defaultConfig {
         minSdk 24
