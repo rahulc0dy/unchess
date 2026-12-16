@@ -52,7 +52,10 @@ func set_legal(moves: Array[int], can_move: bool) -> void:
 
 
 func note_move(uci: String, piece: int) -> void:
-	if uci == "":
+	if uci.length() < 4:          # hidden by Fog of War (online): nothing to show
+		_last_from = -1
+		_last_to = -1
+		queue_redraw()
 		return
 	_last_from = Move.sq_from_name(uci.substr(0, 2))
 	_last_to = Move.sq_from_name(uci.substr(2, 2))

@@ -10,6 +10,7 @@ const SCENES := {
 	"achievements": "res://scenes/achievements.tscn",
 	"profile": "res://scenes/profile.tscn",
 	"shop": "res://scenes/shop.tscn",
+	"online": "res://scenes/online_lobby.tscn",
 }
 
 var backend: Backend
@@ -17,9 +18,13 @@ var sfx: Sfx
 var pending_config: MatchConfig
 var last_config: MatchConfig      # the most recent game, for "Play again" on Home
 var setup_mode := ""              # mode to preselect when opening New game
+var setup_online := false         # open New game with "Friend online" picked
+var play_online := false          # the game screen shows Online.game instead of pending_config
 
 
 func _enter_tree() -> void:
+	if Protocol.running_as_server():
+		return    # no player save or sounds on the game server
 	var save_path := "user://save.json"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--save="):

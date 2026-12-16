@@ -12,6 +12,8 @@ config_version=5
 
 config/name="Chess RPG"
 run/main_scene="res://scenes/main_menu.tscn"
+run/main_scene.dedicated_server="res://server/server_main.tscn"
+run/flush_stdout_on_print=true
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8")
 boot_splash/bg_color=Color(0.949, 0.957, 0.945, 1)
@@ -21,6 +23,7 @@ config/icon="res://assets/icon/icon.png"
 [autoload]
 
 Services="*res://src/services.gd"
+Online="*res://src/net/online.gd"
 
 [display]
 
@@ -43,3 +46,7 @@ environment/defaults/default_clear_color=Color(0.949, 0.957, 0.945, 1)
 
 buffering/agile_event_flushing=true
 pointing/emulate_mouse_from_touch=true
+
+[online]
+
+server_url=""

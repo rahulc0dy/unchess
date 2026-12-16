@@ -58,13 +58,40 @@ func _ready() -> void:
 	dev.toggled.connect(func(on): Services.backend.set_dev_unlock_all(on))
 	var reset := UiKit.row(UiKit.icon("rotate-ccw", 22, UiKit.DANGER), "Reset progress", "", null, _confirm_reset)
 	(reset.get_meta("text_box").get_child(0) as Label).add_theme_color_override("font_color", UiKit.DANGER)
-	content.add_child(UiKit.group([
+	var settings_rows: Array = [
 		UiKit.row(UiKit.icon("volume-2", 22, UiKit.MUTED), "Sound", "", sound),
 		UiKit.row(UiKit.icon("zap", 22, UiKit.MUTED), "Vibration", "", buzz),
 		UiKit.row(UiKit.icon("settings", 22, UiKit.MUTED), "Unlock all modes", "For testing", dev),
-		UiKit.row(UiKit.icon("badge-check", 22, UiKit.MUTED), "Open-source credits", "", UiKit.chevron(), _credits),
-		reset,
-	]))
+	]
+	if OS.is_debug_build():
+		var url := Online.server_url()
+		settings_rows.append(UiKit.row(UiKit.icon("swords", 22, UiKit.MUTED), "Online server", url if url != "" else "Not set (debug builds only)", UiKit.chevron(), _edit_server))
+	settings_rows.append(UiKit.row(UiKit.icon("badge-check", 22, UiKit.MUTED), "Open-source credits", "", UiKit.chevron(), _credits))
+	settings_rows.append(reset)
+	content.add_child(UiKit.group(settings_rows))
+
+
+## Debug builds: point the app at a test server, e.g. ws://192.168.1.20:8787
+## on your own network. Release builds use the address set in the project.
+func _edit_server() -> void:
+	var s := UiKit.sheet(self, "Online server")
+	var body: VBoxContainer = s.body
+	body.add_child(UiKit.label("For testing. Use wss:// for a server on the internet, or ws:// with a local network address such as ws://192.168.1.20:8787.", UiKit.SMALL, UiKit.MUTED, "text", true))
+	var edit := LineEdit.new()
+	edit.text = Online.server_url()
+	edit.placeholder_text = "wss://your-server.example.com"
+	edit.custom_minimum_size.y = 48
+	body.add_child(edit)
+	var err := UiKit.label("", UiKit.SMALL, UiKit.DANGER, "text", true)
+	body.add_child(err)
+	body.add_child(UiKit.button("Save", func():
+		var u := edit.text.strip_edges()
+		if u != "" and not Protocol.url_allowed(u, true):
+			err.text = "Use wss://, or ws:// with localhost or a local network address."
+			return
+		Online.set_dev_url(u)
+		s.close.call()
+		get_tree().reload_current_scene.call_deferred(), "primary"))
 
 
 func _identity(p: Dictionary) -> Control:

@@ -8,7 +8,13 @@ const MODE_BLURB := {
 }
 const OPPONENTS := [
 	["Easy computer", "ai", 1], ["Medium computer", "ai", 2], ["Hard computer", "ai", 3], ["Friend on this phone", "human", 0],
+	["Friend online", "online", 0],
 ]
+const OPPONENT_SUB := {
+	"human": "Pass the phone between turns. Unrated.",
+	"online": "Send your friend a code to join. Unrated.",
+}
+const OPPONENT_ICON := {"ai": "bot", "human": "users", "online": "swords"}
 
 var mode := "standard"
 var tc := "blitz_5_0"
@@ -20,6 +26,9 @@ func _ready() -> void:
 	if Services.setup_mode != "" and Services.backend.is_mode_unlocked(Services.setup_mode):
 		mode = Services.setup_mode
 	Services.setup_mode = ""
+	if Services.setup_online:
+		opponent = OPPONENTS.size() - 1
+		Services.setup_online = false
 	var last: MatchConfig = Services.last_config
 	if last:
 		tc = last.time_control
@@ -86,13 +95,13 @@ func _build() -> void:
 	var rows: Array = []
 	for i in OPPONENTS.size():
 		var o: Array = OPPONENTS[i]
-		var sub := "Rating %d" % Elo.AI_RATING[o[2]] if o[1] == "ai" else "Pass the phone between turns. Unrated."
-		var lead := UiKit.icon("bot" if o[1] == "ai" else "users", 24, UiKit.FELT if i == opponent else UiKit.MUTED)
+		var sub: String = "Rating %d" % Elo.AI_RATING[o[2]] if o[1] == "ai" else OPPONENT_SUB[o[1]]
+		var lead := UiKit.icon(OPPONENT_ICON[o[1]], 24, UiKit.FELT if i == opponent else UiKit.MUTED)
 		var trail := _radio(i == opponent)
 		rows.append(UiKit.row(lead, o[0], sub, trail, func(): opponent = i; _build()))
 	content.add_child(UiKit.group(rows))
 
-	if OPPONENTS[opponent][1] == "ai":
+	if OPPONENTS[opponent][1] in ["ai", "online"]:
 		content.add_child(UiKit.section("Play as"))
 		content.add_child(UiKit.segmented([["white", "White"], ["random", "Random"], ["black", "Black"]], color, func(c): color = c; _build()))
 
@@ -101,7 +110,8 @@ func _build() -> void:
 	var foot := UiKit.margin(16, 8, 16, 12)
 	root.add_child(foot)
 	root.move_child(foot, root.get_child_count() - 2)
-	var start := UiKit.button("Start game", _start, "primary", "play")
+	var online: bool = OPPONENTS[opponent][1] == "online"
+	var start := UiKit.button("Get a code to share" if online else "Start game", _start, "primary", "swords" if online else "play")
 	start.custom_minimum_size.y = 54
 	start.add_theme_font_size_override("font_size", UiKit.TITLE)
 	foot.add_child(start)
@@ -125,6 +135,12 @@ func _radio(on: bool) -> Control:
 
 
 func _start() -> void:
+	if OPPONENTS[opponent][1] == "online":
+		Online.create_request = {"mode": mode, "tc": tc, "color": color}
+		if Online.is_online():
+			Online.create(mode, tc, color)
+		Services.goto("online")
+		return
 	var cfg := MatchConfig.new()
 	cfg.mode = mode
 	cfg.time_control = tc

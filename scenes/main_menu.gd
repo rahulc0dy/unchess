@@ -6,12 +6,24 @@ func _ready() -> void:
 	var p: Dictionary = Services.backend.profile()
 	var content := UiKit.screen(self, "Home", {"tab": "menu", "header": _header(p)})
 	content.add_child(_hero())
+	var rows: Array = []
+	if Online.has_game():
+		var g: Dictionary = Online.game
+		var opp_name := str(g.names[1 - int(g.seat)])
+		rows.append(UiKit.row(UiKit.icon("swords", 22, UiKit.FELT), "Back to your game with %s" % opp_name,
+			"%s, online" % UiKit.mode_name(str(g.mode)), UiKit.chevron(), func():
+				Services.play_online = true
+				Services.goto("game"), "bold"))
 	var last: MatchConfig = Services.last_config
 	if last:
 		var opp: Dictionary = last.players[1] if last.players[0].kind == "human" else last.players[0]
 		var sub := "%s, %s against %s" % [UiKit.mode_name(last.mode) + (" chess" if last.mode == "standard" else ""),
 			TimeControls.ALL[last.time_control].label, str(opp.name).to_lower() if opp.kind == "ai" else "a friend"]
-		content.add_child(UiKit.group([UiKit.row(UiKit.icon("rotate-ccw", 22, UiKit.FELT), "Play again", sub, UiKit.chevron(), _play_again)]))
+		rows.append(UiKit.row(UiKit.icon("rotate-ccw", 22, UiKit.FELT), "Play again", sub, UiKit.chevron(), _play_again))
+	rows.append(UiKit.row(UiKit.icon("users", 22, UiKit.FELT), "Play a friend online", "Share a code, play on two phones", UiKit.chevron(), func(): Services.goto("online")))
+	content.add_child(UiKit.group(rows))
+	if not Online.message.is_connected(_on_online_message):
+		Online.message.connect(_on_online_message)
 	content.add_child(UiKit.section("Modes"))
 	content.add_child(_modes(p))
 	content.add_child(UiKit.section("Today", "Resets at midnight"))
@@ -22,6 +34,12 @@ func _ready() -> void:
 
 func on_back() -> void:
 	get_tree().quit()
+
+
+## A game found on the server after launch: show the way back to it.
+func _on_online_message(m: Dictionary) -> void:
+	if str(m.t) == "start" and is_inside_tree():
+		get_tree().reload_current_scene.call_deferred()
 
 
 func _notification(what: int) -> void:
