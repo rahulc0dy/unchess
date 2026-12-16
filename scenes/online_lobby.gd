@@ -55,6 +55,8 @@ func _build() -> void:
 			"This takes a moment." if stuck else "Check your internet connection. We'll keep trying."))
 	if _error != "":
 		content.add_child(UiKit.label(_error, UiKit.BODY, UiKit.DANGER, "medium", true))
+	if Online.notice != "":
+		content.add_child(UiKit.label(Online.notice, UiKit.SMALL, UiKit.MUTED, "medium", true))
 	if Online.waiting_code != "" or not Online.create_request.is_empty():
 		_build_invite(content)
 	else:

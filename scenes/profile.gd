@@ -10,10 +10,24 @@ const CREDITS := [
 ]
 
 
+var _toast_after_build := ""
+var _reload_queued := false
+var _card: Control
+
+
 func _ready() -> void:
 	var p: Dictionary = Services.backend.profile()
 	var content := UiKit.screen(self, "Profile", {"tab": "profile", "wallet": true})
 	content.add_child(_identity(p))
+	_card = _account_card()
+	content.add_child(_card)
+	if not Account.state_changed.is_connected(_on_account_state):
+		Account.state_changed.connect(_on_account_state)
+		Account.progress_changed.connect(_queue_reload)
+		Account.synced_from_other_device.connect(_on_synced_elsewhere)
+	if _toast_after_build != "":
+		UiKit.toast(self, _toast_after_build, "good")
+		_toast_after_build = ""
 
 	content.add_child(UiKit.section("Ratings"))
 	var rows: Array = []
@@ -66,6 +80,8 @@ func _ready() -> void:
 	if OS.is_debug_build():
 		var url := Online.server_url()
 		settings_rows.append(UiKit.row(UiKit.icon("swords", 22, UiKit.MUTED), "Online server", url if url != "" else "Not set (debug builds only)", UiKit.chevron(), _edit_server))
+		var api := Account.api_url()
+		settings_rows.append(UiKit.row(UiKit.icon("user-round", 22, UiKit.MUTED), "Accounts server", api if api != "" else "Not set (debug builds only)", UiKit.chevron(), _edit_api))
 	settings_rows.append(UiKit.row(UiKit.icon("badge-check", 22, UiKit.MUTED), "Open-source credits", "", UiKit.chevron(), _credits))
 	settings_rows.append(reset)
 	content.add_child(UiKit.group(settings_rows))
@@ -94,6 +110,123 @@ func _edit_server() -> void:
 		get_tree().reload_current_scene.call_deferred(), "primary"))
 
 
+## Debug builds: point sign-in at a local accounts service, e.g. http://127.0.0.1:8080
+func _edit_api() -> void:
+	var s := UiKit.sheet(self, "Accounts server")
+	var body: VBoxContainer = s.body
+	body.add_child(UiKit.label("For testing. Use https://, or http:// with localhost or a local network address such as http://192.168.1.20:8080.", UiKit.SMALL, UiKit.MUTED, "text", true))
+	var edit := LineEdit.new()
+	edit.text = Account.api_url()
+	edit.placeholder_text = "https://your-api.example.com"
+	edit.custom_minimum_size.y = 48
+	body.add_child(edit)
+	var err := UiKit.label("", UiKit.SMALL, UiKit.DANGER, "text", true)
+	body.add_child(err)
+	body.add_child(UiKit.button("Save", func():
+		var u := edit.text.strip_edges().trim_suffix("/")
+		if u != "" and not AccountApi.url_allowed(u, true):
+			err.text = "Use https://, or http:// with localhost or a local network address."
+			return
+		Account.set_dev_api_url(u)
+		s.close.call()
+		_queue_reload(), "primary"))
+
+
+# ---------------------------------------------------------------- account
+
+func _account_card() -> Control:
+	match Account.state:
+		"signed_in":
+			return UiKit.group([UiKit.row(UiKit.icon("badge-check", 22, UiKit.FELT), "Signed in with Google",
+				"Your progress is saved to your account", UiKit.chevron(), func(): AccountSheets.account(self, _after_account_step))])
+		"connecting":
+			return UiKit.group([AccountSheets.spinner_row()])
+		"needs_username", "choose_progress":      # the player left mid sign-in
+			return UiKit.group([UiKit.row(UiKit.icon("user-round", 22, UiKit.FELT), "Finish signing in",
+				"One more step to save your progress", UiKit.chevron(), func(): _after_account_step(""), "bold")])
+	return UiKit.group([UiKit.row(UiKit.icon("user-round", 22, UiKit.FELT), "Sign in with Google",
+		"Keep your progress on every phone", UiKit.chevron(), _sign_in_tapped, "bold")])
+
+
+func _sign_in_tapped() -> void:
+	if Account.state != "signed_out":
+		return
+	var p := Account.provider
+	if OS.is_debug_build() and OS.get_name() != "Android" and (p is DevSignIn or p.get_script() == SignInProvider):
+		AccountSheets.dev_sign_in(self, func(name: String):
+			Account.provider = DevSignIn.new(name)
+			_run_sign_in())
+		return
+	_run_sign_in()
+
+
+func _run_sign_in() -> void:
+	_after_account_step(await Account.sign_in())
+
+
+## After each step of signing in or out: open the next sheet, or say what happened.
+func _after_account_step(code: String) -> void:
+	if not is_inside_tree():
+		return
+	match Account.state:
+		"needs_username":
+			AccountSheets.username(self, _after_account_step)
+		"choose_progress":
+			AccountSheets.progress(self, _after_account_step)
+		"signed_in":
+			_toast_after_build = "Signed in as %s" % Account.username
+			_queue_reload()
+		"signed_out":
+			match code:
+				"signed_out":
+					_toast_after_build = "Signed out"
+				"deleted":
+					_toast_after_build = "Account deleted"
+				_:
+					var m := AccountSheets.message(code)
+					if m != "":
+						UiKit.toast(self, m, "bad")
+			_queue_reload()
+
+
+func _on_account_state(_s: String) -> void:
+	_refresh_card()          # right away, even under a sheet
+	_queue_reload()
+
+
+func _refresh_card() -> void:
+	if not is_instance_valid(_card) or _card.is_queued_for_deletion() or _card.get_parent() == null:
+		return
+	var fresh := _account_card()
+	_card.add_sibling(fresh)
+	_card.queue_free()
+	_card = fresh
+
+
+func _on_synced_elsewhere() -> void:
+	_toast_after_build = "Progress updated from your other device"
+	_queue_reload()
+
+
+## Rebuilds once, after the current step, unless a sheet is open on top
+## (the flow rebuilds when it finishes).
+func _queue_reload() -> void:
+	if _reload_queued:
+		return
+	_reload_queued = true
+	(func():
+		_reload_queued = false
+		if is_inside_tree() and not _has_sheet():
+			_reload()).call_deferred()
+
+
+func _has_sheet() -> bool:
+	for c in get_children():
+		if c.has_meta("dismiss") and not c.is_queued_for_deletion():
+			return true
+	return false
+
+
 func _identity(p: Dictionary) -> Control:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.SURFACE, 14, UiKit.LINE, 1, 18, 18))
@@ -107,7 +240,12 @@ func _identity(p: Dictionary) -> Control:
 	iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	iv.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(iv)
+	if Account.is_signed_in():
+		var nl := UiKit.label(str(p.user.username), UiKit.TITLE, UiKit.INK, "bold")
+		nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		iv.add_child(nl)
 	var name_edit := LineEdit.new()
+	name_edit.visible = not Account.is_signed_in()
 	name_edit.text = p.user.username
 	name_edit.max_length = 20
 	name_edit.placeholder_text = "Your name"
@@ -197,7 +335,10 @@ func _credits() -> void:
 
 
 func _confirm_reset() -> void:
-	UiKit.confirm(self, "Reset all progress?", "This erases your level, coins, quests, trophies and ratings on this phone. It can't be undone.",
+	var text := "This erases your level, coins, quests, trophies and ratings on this phone. It can't be undone."
+	if Account.is_signed_in():
+		text = "This erases level, coins, quests, trophies and ratings for %s on every phone. It can't be undone." % Account.username
+	UiKit.confirm(self, "Reset all progress?", text,
 		"Erase progress", func():
 			Services.backend.reset_progress()
 			_reload(), true)

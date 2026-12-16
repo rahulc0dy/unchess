@@ -5,3 +5,10 @@
 # Local build-agent scratch
 .superpowers/
 build/
+
+# Android Gradle build (installed from the export template)
+android/
+android_plugin/**/build/
+android_plugin/**/.gradle/
+android_plugin/**/local.properties
+android_plugin/**/libs/*.aar

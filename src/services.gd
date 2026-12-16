@@ -13,6 +13,8 @@ const SCENES := {
 	"online": "res://scenes/online_lobby.tscn",
 }
 
+signal backend_changed     # the save file in use changed (signed in or out)
+
 var backend: Backend
 var sfx: Sfx
 var pending_config: MatchConfig
@@ -33,6 +35,36 @@ func _enter_tree() -> void:
 	backend.load()
 	sfx = Sfx.new()
 	add_child(sfx)
+	get_tree().root.size_changed.connect(fit_width)
+	fit_width.call_deferred()
+
+
+## Screens are designed 360 dp wide. Some Android phones add their own display
+## scaling on top of the stretch (seen at 1.25x), which squeezed the layout to
+## 288 dp; scale back so the narrow side is always the design width.
+func fit_width() -> void:
+	var root := get_tree().root
+	var k := fitted_scale(root.get_visible_rect().size.x, root.content_scale_factor)
+	if not is_equal_approx(k, root.content_scale_factor):
+		print("ui: layout was %.0f dp wide; content scale %.3f -> %.3f" % [root.get_visible_rect().size.x, root.content_scale_factor, k])
+		root.content_scale_factor = k
+
+
+## The content scale that makes a layout `visible_w` dp wide (at scale `scale`) at least 360 dp.
+static func fitted_scale(visible_w: float, scale: float) -> float:
+	if visible_w <= 1.0 or visible_w >= 359.5:
+		return scale
+	return scale * visible_w / 360.0
+
+
+## Switches to another save file (the guest's, or an account's).
+func use_save(path: String) -> void:
+	if backend is LocalBackend and (backend as LocalBackend).path == path:
+		return
+	var b := LocalBackend.new(path)
+	b.load()
+	backend = b
+	backend_changed.emit()
 
 
 func goto(scene: String) -> void:

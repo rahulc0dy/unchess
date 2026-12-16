@@ -22,8 +22,10 @@ Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away
 The project exports a debug APK for arm64 and 32-bit ARM phones (Android 7 and newer):
 
 ```bash
-godot --headless --path . --export-debug "Android" build/unchess.apk
+godot --headless --path . --install-android-build-template --export-debug "Android" build/unchess.apk
 ```
+
+The export is a Gradle build, because the Google sign-in sheet is an Android plugin (`android_plugin/unchess_signin`, packed by `addons/unchess_signin`). `--install-android-build-template` sets up `android/build/` the first time and can be left off afterwards. The first build downloads Gradle and the Android libraries, so it takes a few minutes.
 
 Install it on a phone with USB debugging turned on:
 
@@ -34,9 +36,17 @@ Install it on a phone with USB debugging turned on:
 This needs, once per machine:
 - Godot's export templates for 4.8 in `~/.local/share/godot/export_templates/4.8.stable/`.
 - The Android SDK in `~/Android/Sdk` with `platform-tools`, `build-tools;36.1.0` and `platforms;android-36`.
-- A JDK (OpenJDK 27 works) and a debug keystore. Godot reads their paths from `export/android/*` in the editor settings.
+- **JDK 21** (for example Temurin 21 in `~/.local/share/jdk/temurin-21`) and a debug keystore. Gradle 8.14 does not run on newer JDKs. Godot reads their paths from `export/android/*` in the editor settings.
 
-The preset lives in `export_presets.cfg` (package `com.unchess.game`, app name Unchess, portrait, internet and vibrate permissions). For a Play Store release you need your own release keystore, a Gradle build to produce an AAB, and a new package name you own.
+To change the sign-in plugin, rebuild it and commit the new AAR:
+
+```bash
+cd android_plugin/unchess_signin && JAVA_HOME=~/.local/share/jdk/temurin-21 ./gradlew assembleRelease && cp build/outputs/aar/unchess_signin-release.aar ../../addons/unchess_signin/bin/
+```
+
+It compiles against `libs/godot-lib.template_release.aar`, copied from the export templates' `android_source.zip` (not committed).
+
+The preset lives in `export_presets.cfg` (package `com.unchess.game`, app name Unchess, portrait, internet and vibrate permissions). For a Play Store release you need your own release keystore and an AAB (`gradle_build/export_format`), and the release keystore's SHA-1 added to the Android client in Google Cloud.
 
 ## Tests
 

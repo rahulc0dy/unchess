@@ -670,6 +670,7 @@ static func toast(host: Control, text: String, tone := "info") -> void:
 	if not ic.is_empty():
 		h.add_child(icon(ic[0], 18, ic[1]))
 	h.add_child(label(text, BODY, SURFACE, "medium", true))
+	_ignore_mouse(p)    # a toast never blocks taps or scrolling under it
 	var stack: int = host.get_meta("toasts", 0)
 	host.set_meta("toasts", stack + 1)
 	host.add_child(p)

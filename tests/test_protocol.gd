@@ -228,3 +228,63 @@ func test_mirror_rejects_a_broken_view(t) -> void:
 	for bad in [{}, {"fen": 5}, {"fen": "x/y/z"}, {"fen": fen, "moves": "nope"}, {"fen": fen, "turn_seat": 7}]:
 		t.ok(not m.apply(bad, []), "refused: %s" % JSON.stringify(bad))
 	t.eq(m.board.to_fen(), fen, "state unchanged by broken views")
+
+
+# ---------------------------------------------------------------- account tickets
+
+const GOLDEN := "res://api/internal/ticket/testdata/golden.json"
+
+
+static func _secret() -> PackedByteArray:
+	var s := PackedByteArray()
+	for i in 32:
+		s.append(i + 1)
+	return s
+
+
+static func _b64url(b: PackedByteArray) -> String:
+	return Marshalls.raw_to_base64(b).replace("+", "-").replace("/", "_").replace("=", "")
+
+
+## Signs a ticket the way the Go service does (api/internal/ticket).
+static func sign_ticket(secret: PackedByteArray, uid: String, name: String, exp: int) -> String:
+	var p := _b64url(('{"uid":%s,"name":%s,"exp":%d}' % [JSON.stringify(uid), JSON.stringify(name), exp]).to_utf8_buffer())
+	return p + "." + _b64url(Crypto.new().hmac_digest(HashingContext.HASH_SHA256, secret, p.to_utf8_buffer()))
+
+
+func test_ticket_golden_matches_go(t) -> void:
+	var g: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GOLDEN))
+	t.ok(g != null and g.has("ticket"), "the Go service's sample ticket is readable")
+	var who := Protocol.verify_ticket(g.ticket, str(g.secret_hex).hex_decode(), int(g.exp) - 10)
+	t.eq(who, {"uid": "42", "name": "Rahul_1"}, "the game server reads the Go ticket")
+	t.eq(sign_ticket(_secret(), "42", "Rahul_1", 1800000000), g.ticket, "and signs identically")
+
+
+func test_ticket_expired(t) -> void:
+	var tk := sign_ticket(_secret(), "42", "Rahul_1", 1000)
+	t.eq(Protocol.verify_ticket(tk, _secret(), 999).get("uid", ""), "42")
+	t.eq(Protocol.verify_ticket(tk, _secret(), 1000), {}, "not valid at its expiry second")
+
+
+func test_ticket_tampered(t) -> void:
+	var tk := sign_ticket(_secret(), "42", "Rahul_1", 1000)
+	var forged := sign_ticket(_secret(), "43", "Rahul_1", 1000).get_slice(".", 0) + "." + tk.get_slice(".", 1)
+	t.eq(Protocol.verify_ticket(forged, _secret(), 1), {}, "another payload with this signature")
+	var other := _secret()
+	other[0] = 9
+	t.eq(Protocol.verify_ticket(tk, other, 1), {}, "another secret")
+	t.eq(Protocol.verify_ticket(tk, PackedByteArray(), 1), {}, "no secret: nothing is trusted")
+	for junk in ["", ".", "a.b.c", "!!!.???", tk + ".x", 42, null]:
+		t.eq(Protocol.verify_ticket(junk, _secret(), 1), {}, "junk %s" % str(junk))
+
+
+func test_ticket_bad_name_rejected(t) -> void:
+	for n in ["Ra hul", "ab", "x".repeat(21), "Rahul" + String.chr(0x202e)]:
+		t.eq(Protocol.verify_ticket(sign_ticket(_secret(), "42", n, 1000), _secret(), 1), {}, "name %s" % n)
+	t.eq(Protocol.verify_ticket(sign_ticket(_secret(), "4x2", "Rahul_1", 1000), _secret(), 1), {}, "uid must be digits")
+
+
+func test_ticket_too_long(t) -> void:
+	var tk := sign_ticket(_secret(), "1".repeat(400), "Rahul_1", 1000)
+	t.ok(tk.length() > 512)
+	t.eq(Protocol.verify_ticket(tk, _secret(), 1), {}, "over 512 characters")

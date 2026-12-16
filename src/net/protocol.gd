@@ -373,3 +373,52 @@ static func filter_event(ev: Dictionary, seat: int, hidden_for: int) -> Dictiona
 				e.capture = 0
 				e.piece = 0
 	return e
+
+
+# ---------------------------------------------------------------- account tickets
+# The accounts service (api/internal/ticket) signs a short-lived ticket:
+#   base64url(payload) "." base64url(HMAC-SHA256(secret, base64url(payload)))
+# with payload {"uid":"<digits>","name":"<username>","exp":<unix seconds>}.
+
+const TICKET_MAX := 512
+static var _b64url_re := RegEx.create_from_string("^[A-Za-z0-9_-]+$")
+static var _uid_re := RegEx.create_from_string("^[0-9]{1,19}$")
+static var _username_re := RegEx.create_from_string("^[A-Za-z0-9_]{3,20}$")
+
+
+## Returns {uid, name} for a genuine, unexpired ticket; {} for anything else.
+static func verify_ticket(ticket, secret: PackedByteArray, now_s: int) -> Dictionary:
+	if not (ticket is String) or (ticket as String).length() > TICKET_MAX or secret.size() != 32:
+		return {}
+	var parts := (ticket as String).split(".")
+	if parts.size() != 2 or parts[0].is_empty() or parts[1].is_empty():
+		return {}
+	var sig := _b64url_decode(parts[1])
+	var crypto := Crypto.new()
+	var want := crypto.hmac_digest(HashingContext.HASH_SHA256, secret, parts[0].to_utf8_buffer())
+	if sig.size() != want.size() or not crypto.constant_time_compare(sig, want):
+		return {}
+	var raw := _b64url_decode(parts[0])
+	var j := JSON.new()
+	if raw.is_empty() or j.parse(raw.get_string_from_utf8()) != OK or not (j.data is Dictionary):
+		return {}
+	var d: Dictionary = j.data
+	var uid = d.get("uid")
+	var name = d.get("name")
+	var exp = d.get("exp")
+	if not (uid is String) or _uid_re.search(uid) == null:
+		return {}
+	if not (name is String) or _username_re.search(name) == null:
+		return {}
+	if not (exp is float or exp is int) or now_s >= int(exp):
+		return {}
+	return {"uid": uid, "name": name}
+
+
+static func _b64url_decode(s: String) -> PackedByteArray:
+	if s.is_empty() or s.length() % 4 == 1 or _b64url_re.search(s) == null:
+		return PackedByteArray()
+	var std := s.replace("-", "+").replace("_", "/")
+	while std.length() % 4 != 0:
+		std += "="
+	return Marshalls.base64_to_raw(std)
