@@ -1,0 +1,7 @@
+# Godot
+.godot/
+*.translation
+
+# Local build-agent scratch
+.superpowers/
+build/
