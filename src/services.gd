@@ -13,6 +13,8 @@ const SCENES := {
 	"online": "res://scenes/online_lobby.tscn",
 }
 
+signal backend_changed     # the save file in use changed (signed in or out)
+
 var backend: Backend
 var sfx: Sfx
 var pending_config: MatchConfig
@@ -53,6 +55,16 @@ static func fitted_scale(visible_w: float, scale: float) -> float:
 	if visible_w <= 1.0 or visible_w >= 359.5:
 		return scale
 	return scale * visible_w / 360.0
+
+
+## Switches to another save file (the guest's, or an account's).
+func use_save(path: String) -> void:
+	if backend is LocalBackend and (backend as LocalBackend).path == path:
+		return
+	var b := LocalBackend.new(path)
+	b.load()
+	backend = b
+	backend_changed.emit()
 
 
 func goto(scene: String) -> void:

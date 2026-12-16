@@ -24,6 +24,7 @@ run/main_scene.dedicated_server="res://server/server_main.tscn"
 
 Services="*res://src/services.gd"
 Online="*res://src/net/online.gd"
+Account="*res://src/account/account.gd"
 
 [display]
 
@@ -42,6 +43,8 @@ buffering/agile_event_flushing=true
 [online]
 
 server_url="wss://unchess-server.onrender.com"
+api_url=""
+google_web_client_id=""
 
 [rendering]
 

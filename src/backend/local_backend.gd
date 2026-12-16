@@ -15,6 +15,8 @@ var path: String
 var now_fn: Callable
 var tz_offset: int
 var data: Dictionary = {}
+## Signed in: the name belongs to the account and can't be edited here.
+var username_locked := false
 
 
 func _init(p_path := "user://save.json", p_now: Callable = Callable()) -> void:
@@ -105,7 +107,9 @@ func profile() -> Dictionary:
 	return data
 
 
-func save() -> void:
+## quiet: write without telling listeners (used when adopting the account's copy,
+## which must not be sent straight back to the server).
+func save(quiet := false) -> void:
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -114,7 +118,42 @@ func save() -> void:
 	f.store_string(JSON.stringify(data, "\t"))
 	f.close()
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
-	profile_changed.emit()
+	if not quiet:
+		profile_changed.emit()
+
+
+## Takes a progress document from the account. Refuses anything that isn't
+## shaped like a save; keeps this device's settings. True if taken.
+func adopt(doc) -> bool:
+	if not (doc is Dictionary) or not (doc.get("user") is Dictionary):
+		return false
+	var fresh := _defaults()
+	var d: Dictionary = (doc as Dictionary).duplicate(true)
+	if not _same_shape(d, fresh):
+		return false
+	_merge_defaults(d, fresh)
+	d = _normalize(d)
+	d.settings = (data.get("settings", fresh.settings) as Dictionary).duplicate(true)
+	if username_locked:
+		d.user.username = data.user.username
+	data = d
+	_refresh_periods()
+	save(true)          # quiet: Account tells the screens (progress_changed)
+	return true
+
+
+## Nothing played or earned yet: a fresh install.
+func is_untouched() -> bool:
+	var owned: Array = data.user_cosmetics.owned
+	return int(data.user.level) == 1 and int(data.user.xp) == 0 and data.games.is_empty() \
+		and owned.size() == _defaults().user_cosmetics.owned.size()
+
+
+func lock_username(name: String) -> void:
+	username_locked = true
+	if data.user.username != name:
+		data.user.username = name
+		save()
 
 
 ## Missing keys (older saves) get their default value.
@@ -453,6 +492,8 @@ func equip(item_id: String) -> Dictionary:
 
 
 func set_username(name: String) -> void:
+	if username_locked:
+		return
 	name = name.strip_edges().substr(0, 20)
 	if name != "" and name != data.user.username:
 		data.user.username = name
