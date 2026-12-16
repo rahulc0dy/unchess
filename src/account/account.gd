@@ -30,6 +30,12 @@ var api: AccountApi
 var provider: SignInProvider
 var sync: CloudSync
 
+## Bumped whenever the phone signs out or a sign-in fails: anything that was
+## waiting on the network for the earlier account drops its result.
+var _gen := 0
+var retry_s := 30.0                      # unsent progress is retried this often
+var _retry_queued := false
+
 var _has_save := false                   # during sign-in: the account already has progress
 var _account_doc := {}                   # during choose_progress: the account's copy
 var _account_rev := 0
@@ -96,14 +102,20 @@ func restore() -> void:
 	uid = id
 	username = name
 	_enter_signed_in()
+	var g := _gen
 	await get_tree().process_frame          # the network part can wait for the first screen
-	var e := await sync.pull(Services.backend)
-	if e == "no_session":
-		_drop_session()
-	elif e == "":
-		progress_changed.emit()
-	elif e == "no_save":
-		_push_now()
+	var e := await sync.pull(Services.backend)   # sends unsent changes first
+	if g != _gen:
+		return
+	match e:
+		"no_session":
+			_drop_session()
+		"":
+			progress_changed.emit()
+		"no_save":
+			_push_now()
+		"no_network", "server_error":
+			_schedule_retry()
 
 
 # ---------------------------------------------------------------- signing in
@@ -225,6 +237,13 @@ func _upload_guest(guest: LocalBackend, base: int) -> String:
 
 func _progress_step() -> String:
 	sync = CloudSync.new(api, uid, cfg_path)
+	# Progress played on this phone for this account but never sent (offline,
+	# then signed out) goes to the account before anything is taken from it.
+	if FileAccess.file_exists(save_prefix + uid + ".json") and sync.is_dirty():
+		var fe := await sync.push(_account_backend())
+		if fe in ["no_network", "no_session", "server_error", "too_large"]:
+			return _fail(fe)
+		_has_save = true
 	var guest := LocalBackend.new(guest_save)
 	guest.load()
 	if not _has_save:
@@ -278,7 +297,7 @@ func _finish() -> String:
 
 
 func _enter_signed_in() -> void:
-	if sync == null or sync.uid != uid:
+	if sync == null or sync.uid != uid or sync.session != api.session:
 		sync = CloudSync.new(api, uid, cfg_path)
 	if not sync.synced_from_other_device.is_connected(_on_synced_elsewhere):
 		sync.synced_from_other_device.connect(_on_synced_elsewhere)
@@ -298,18 +317,48 @@ func _on_progress_saved() -> void:
 	var b := Services.backend as LocalBackend
 	if b == null or b.path != save_path():
 		return
+	sync.mark_dirty()
 	_push_later(b)
 
 
 func _push_later(b: LocalBackend) -> void:
-	if await sync.push_soon(b) == "no_session":
-		_drop_session()
+	var g := _gen
+	var s := sync
+	var e := await s.push_soon(b)
+	if g != _gen:
+		return                     # signed out or switched meanwhile: not ours to act on
+	match e:
+		"no_session":
+			_drop_session()
+		"no_network", "server_error":
+			_schedule_retry()
+		"":
+			if s.is_dirty():       # changed again while sending
+				_push_later(b)
 
 
 func _push_now() -> void:
 	if sync and Services.backend is LocalBackend:
-		if await sync.push(Services.backend) == "no_session":
+		var g := _gen
+		var e := await sync.push(Services.backend)
+		if g != _gen:
+			return
+		if e == "no_session":
 			_drop_session()
+		elif e in ["no_network", "server_error"]:
+			_schedule_retry()
+
+
+## Tries unsent progress again later (offline, or the server was down).
+func _schedule_retry() -> void:
+	if _retry_queued:
+		return
+	_retry_queued = true
+	var g := _gen
+	await get_tree().create_timer(retry_s).timeout
+	_retry_queued = false
+	if g == _gen and state == "signed_in" and sync and sync.is_dirty() and Services.backend is LocalBackend:
+		_push_later(Services.backend)
 
 
 func _on_synced_elsewhere() -> void:
@@ -319,18 +368,32 @@ func _on_synced_elsewhere() -> void:
 
 # ---------------------------------------------------------------- signing out
 
+## Signs out on this phone at once; then, with the old session, sends any
+## unsent progress to the account and revokes the session on the server.
 func sign_out() -> void:
-	if api.session != "":
-		await api.request(HTTPClient.METHOD_POST, "/v1/auth/signout")
+	var s := api.session
+	var old_sync := sync
+	var b: LocalBackend = Services.backend as LocalBackend if state == "signed_in" else null
 	_drop_session()
+	if s == "":
+		return
+	if old_sync and b and old_sync.is_dirty():
+		await old_sync.push(b)
+	await api.request(HTTPClient.METHOD_POST, "/v1/auth/signout", null, s)
 
 
 ## Deletes the account and its progress everywhere. "" or why not.
 func delete_account() -> String:
 	if state != "signed_in":
 		return "busy"
+	var g := _gen
 	var r := await api.request(HTTPClient.METHOD_DELETE, "/v1/me")
-	if int(r.status) != 200 and int(r.status) != 401:
+	if g != _gen:
+		return "busy"
+	if int(r.status) == 401:          # this session was revoked: the account is still there
+		_drop_session()
+		return "no_session"
+	if int(r.status) != 200:
 		return _error_of(r)
 	var file := save_prefix + uid + ".json"
 	_drop_session()
@@ -342,7 +405,10 @@ func delete_account() -> String:
 func game_ticket() -> String:
 	if state != "signed_in":
 		return ""
+	var g := _gen
 	var r := await api.request(HTTPClient.METHOD_POST, "/v1/game-ticket")
+	if g != _gen:
+		return ""                       # signed out or switched meanwhile
 	if int(r.status) == 200:
 		return str(r.body.get("ticket", ""))
 	if int(r.status) == 401:
@@ -352,6 +418,7 @@ func game_ticket() -> String:
 
 ## Forgets the session on this phone and goes back to the guest save.
 func _drop_session() -> void:
+	_gen += 1
 	var b := Services.backend as LocalBackend
 	if b and b.profile_changed.is_connected(_on_progress_saved):
 		b.profile_changed.disconnect(_on_progress_saved)
@@ -372,6 +439,7 @@ func _drop_session() -> void:
 
 
 func _fail(code: String) -> String:
+	_gen += 1
 	api.session = ""
 	uid = ""
 	username = ""

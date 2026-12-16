@@ -14,7 +14,7 @@ var calls: Array = []    # [method, path, body] of every request
 var last_put := {}       # body of the last PUT /v1/save
 
 
-func request(method: HTTPClient.Method, path: String, body = null) -> Dictionary:
+func request(method: HTTPClient.Method, path: String, body = null, as_session = null) -> Dictionary:
 	calls.append([method, path, body])
 	if delay_s > 0.0:
 		if delay_s > timeout_s:
@@ -25,7 +25,8 @@ func request(method: HTTPClient.Method, path: String, body = null) -> Dictionary
 		await Engine.get_main_loop().process_frame
 	if down:
 		return {"status": 0, "body": {}}
-	var who := str(sessions.get(session, ""))
+	var auth := str(as_session) if as_session is String else session
+	var who := str(sessions.get(auth, ""))
 	match [method, path]:
 		[HTTPClient.METHOD_POST, "/v1/auth/nonce"]:
 			var n := "nonce-%d" % nonces.size()
@@ -79,7 +80,7 @@ func request(method: HTTPClient.Method, path: String, body = null) -> Dictionary
 				return _err(409, "needs_username")
 			return _ok({"ticket": "ticket-for-" + who, "expires_in": 300})
 		[HTTPClient.METHOD_POST, "/v1/auth/signout"]:
-			sessions.erase(session)
+			sessions.erase(auth)
 			return _ok({})
 		[HTTPClient.METHOD_DELETE, "/v1/me"]:
 			for s in sessions.keys():

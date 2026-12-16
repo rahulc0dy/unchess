@@ -28,7 +28,9 @@ static func url_allowed(url: String, debug: bool) -> bool:
 	return false
 
 
-func request(method: HTTPClient.Method, path: String, body = null) -> Dictionary:
+## as_session: send this session instead of the current one (a sync or a
+## sign-out for an account the phone has already moved away from).
+func request(method: HTTPClient.Method, path: String, body = null, as_session = null) -> Dictionary:
 	if not url_allowed(base_url, debug_build) or not is_instance_valid(_host) or not _host.is_inside_tree():
 		return {"status": 0, "body": {}}
 	var req := HTTPRequest.new()
@@ -38,8 +40,9 @@ func request(method: HTTPClient.Method, path: String, body = null) -> Dictionary
 	var headers := PackedStringArray(["Accept: application/json"])
 	if body != null:
 		headers.append("Content-Type: application/json")
-	if session != "":
-		headers.append("Authorization: Bearer " + session)
+	var auth := str(as_session) if as_session is String else session
+	if auth != "":
+		headers.append("Authorization: Bearer " + auth)
 	var err := req.request(base_url + path, headers, method, JSON.stringify(body) if body != null else "")
 	if err != OK:
 		req.queue_free()

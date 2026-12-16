@@ -642,6 +642,27 @@ func test_dismissing_username_sheet_signs_out(t) -> void:
 	_end_test_account()
 
 
+## Left Profile while choosing a username (switched tab): coming back offers
+## to finish, instead of a card that does nothing.
+func test_unfinished_sign_in_can_be_finished(t) -> void:
+	_use_test_account()
+	var old := await _phone_window()
+	var inst: Control = await _show("profile")
+	await _tap_text(inst, "Sign in with Google")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Choose your username")), "the username sheet opens")
+	inst.queue_free()                          # left for another tab; the sheet goes with it
+	await _frames(2)
+	t.eq(Account.state, "needs_username", "still mid sign-in")
+	inst = await _show("profile")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Finish signing in")), "Profile offers to finish")
+	await _tap_text(inst, "Finish signing in")
+	t.ok(await _wait_for(func(): return _has_label(inst, "Choose your username")), "and reopens the username step")
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+	_end_test_account()
+
+
 func test_home_refreshes_when_account_progress_arrives(t) -> void:
 	_use_test_account()
 	var inst: Control = await _show("menu")

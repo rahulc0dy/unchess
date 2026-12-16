@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -39,6 +40,8 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 // clientIP is the address Render's proxy saw: the entry `hops` from the right
 // of X-Forwarded-For (entries further left are whatever the client sent).
 // With too few entries, or hops 0, it is the connection's peer address.
+var xffSeen sync.Once
+
 func clientIP(r *http.Request, hops int) string {
 	if hops > 0 {
 		var parts []string
@@ -47,6 +50,10 @@ func clientIP(r *http.Request, hops int) string {
 				parts = append(parts, strings.TrimSpace(p))
 			}
 		}
+		xffSeen.Do(func() {
+			// Checks the proxy chain once at deploy: the count only, never addresses.
+			log.Printf("first request: %d X-Forwarded-For entries (TRUSTED_PROXY_HOPS=%d)", len(parts), hops)
+		})
 		if len(parts) >= hops {
 			if ip := net.ParseIP(parts[len(parts)-hops]); ip != nil {
 				return ip.String()

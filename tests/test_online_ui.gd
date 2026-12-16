@@ -208,3 +208,111 @@ func test_forgotten_account_token_fetches_a_ticket(t) -> void:
 	t.ok(await _until(func(): return Online.client.guest_id == "u:42", 6000), "the app notices and signs in with a ticket")
 	_stop_server()
 	_account_cleanup()
+
+
+func _stale_account_token() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("guest", "token", "cd".repeat(32))     # the server restarted and forgot it
+	cf.save("user://online_42.cfg")
+
+
+## Join tapped while the server wakes: it must arrive as the account, not as
+## the throwaway guest the server first takes us for.
+func test_queued_join_waits_for_account(t) -> void:
+	_start_server()
+	_account_cleanup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	other.open(Online.test_url, Time.get_ticks_msec())
+	await _until(func(): return other.is_online())
+	other.create("standard", "blitz_5_0", "white")
+	await _until(func(): return not _last("created").is_empty())
+	_stale_account_token()
+	Online.set_account("42")
+	Online.ticket_source = func() -> String:
+		return _sign("42", "Rahul_1")
+	Online.start()
+	Online.join(_last("created").code)              # queued: not online yet
+	t.ok(await _until(func(): return not _last("start").is_empty(), 6000), "the game starts")
+	t.eq(_last("start").get("names", ["", ""])[1], "Rahul_1", "the friend plays the account")
+	t.eq(Online.client.guest_id, "u:42")
+	Online.leave()
+	await _until(func(): return srv.room_count() == 0)
+	_stop_server()
+	_account_cleanup()
+
+
+## New game before the connection is ready: sent once, by the account.
+func test_new_game_before_welcome_is_sent_once(t) -> void:
+	_start_server()
+	_account_cleanup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	_stale_account_token()
+	Online.set_account("42")
+	Online.ticket_source = func() -> String:
+		return _sign("42", "Rahul_1")
+	Online.start()
+	Online.create("standard", "blitz_5_0", "white")
+	t.ok(await _until(func(): return not Online.waiting_code.is_empty(), 6000), "the room is made")
+	await _until(func(): return false, 500)
+	t.eq(srv.room_count(), 1, "exactly one room")
+	other.open(Online.test_url, Time.get_ticks_msec())
+	await _until(func(): return other.is_online())
+	other.join(Online.waiting_code)
+	t.ok(await _until(func(): return not _last("start").is_empty()), "a friend joins")
+	t.eq(_last("start").names[0], "Rahul_1", "the account hosts it")
+	Online.leave()
+	await _until(func(): return srv.room_count() == 0)
+	_stop_server()
+	_account_cleanup()
+
+
+## Signing out (or a session rejected in the background) mid-game must not
+## abandon the game: the account plays it out, then the phone is a guest.
+func test_sign_out_waits_for_game_to_end(t) -> void:
+	_start_server()
+	_account_cleanup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	Online.set_account("42")
+	Online.ticket_source = func() -> String:
+		return _sign("42", "Rahul_1")
+	Online.start()
+	Online.create("standard", "blitz_5_0", "white")
+	await _until(func(): return not Online.waiting_code.is_empty())
+	other.open(Online.test_url, Time.get_ticks_msec())
+	await _until(func(): return other.is_online())
+	other.join(Online.waiting_code)
+	t.ok(await _until(func(): return Online.has_game()), "in a game")
+	Online.set_account("")
+	await _until(func(): return false, 300)
+	t.ok(Online.has_game() and Online.is_online(), "the game goes on")
+	t.eq(Online.client.guest_id, "u:42", "as the account")
+	other.command({"type": "resign"})
+	t.ok(await _until(func(): return Online.game_over), "the game ends")
+	t.eq(Online.client.guest_id, "u:42", "the result is still the account's")
+	Online.leave()                       # the player leaves the result screen
+	t.ok(await _until(func(): return Online.account_uid == "" and Online.client.token_path == Online.guest_token_path), "then the phone is a guest")
+	t.ok(not Online.has_game(), "with no game left over")
+	_stop_server()
+	_account_cleanup()
+
+
+## A ticket that arrives after signing out is not used; two quick starts fetch one ticket.
+func test_late_ticket_after_sign_out_ignored(t) -> void:
+	_start_server()
+	_account_cleanup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	var asked := [0]
+	Online.set_account("42")
+	Online.ticket_source = func() -> String:
+		asked[0] += 1
+		await get_tree().create_timer(0.3).timeout
+		return _sign("42", "Rahul_1")
+	Online.start()
+	Online.start()
+	t.eq(asked[0], 1, "one ticket for two quick starts")
+	Online.set_account("")
+	await _until(func(): return false, 800)
+	t.ok(not Online.client.guest_id.begins_with("u:"), "never connects as the signed-out account")
+	t.ok(not FileAccess.file_exists("user://online_42.cfg"), "and keeps no account token")
+	_stop_server()
+	_account_cleanup()

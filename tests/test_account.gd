@@ -396,3 +396,122 @@ func test_android_provider_unavailable_on_desktop(t) -> void:
 	var p := AndroidSignIn.new()
 	t.eq(await p.sign_in("client.apps.googleusercontent.com", "n"), {"ok": false, "error": "unavailable"}, "no sheet without the Android plugin")
 	p.sign_out()          # harmless without it
+
+
+func _restart_app() -> void:
+	Services.use_save(GUEST)
+	Account.state = "signed_out"
+	Account.uid = ""
+	Account.sync = null
+
+
+## Played on a plane: the push fails offline. The next launch online must keep
+## that progress (and send it), not replace it with the account's older copy.
+func test_offline_changes_survive_launch(t) -> void:
+	_setup()
+	await _signed_in_new()
+	var uid := Account.uid
+	Account.sync.debounce_s = 0.05
+	api.down = true
+	Services.backend.data.user.coins = 64
+	Services.backend.save()
+	await get_tree().create_timer(0.3).timeout
+	_restart_app()
+	api.down = false
+	await Account.restore()
+	t.eq(int(Services.backend.profile().user.coins), 64, "the offline progress is kept")
+	t.eq(int(api.saves[uid].data.user.coins), 64, "and sent once online")
+	_teardown()
+
+
+## The daily-login claim saves while the launch pull is still out.
+func test_change_during_launch_pull_kept(t) -> void:
+	_setup()
+	await _signed_in_new()
+	var uid := Account.uid
+	_restart_app()
+	api.delay_s = 0.3
+	var done := [false]
+	(func():
+		await Account.restore()
+		done[0] = true).call()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	Account.sync.debounce_s = 0.05
+	Services.backend.data.user.coins = 12
+	Services.backend.save()
+	while not done[0]:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.8).timeout
+	t.eq(int(Services.backend.profile().user.coins), 12, "the claim made during the pull is kept")
+	t.eq(int(api.saves[uid].data.user.coins), 12, "and reaches the account")
+	_teardown()
+
+
+## Signed out with progress not yet sent (offline); signing back in keeps it.
+func test_sign_in_again_keeps_unsent_progress(t) -> void:
+	_setup()
+	await _signed_in_new()
+	var uid := Account.uid
+	api.down = true
+	Services.backend.data.user.coins = 70
+	Services.backend.save()
+	await Account.sign_out()
+	api.down = false
+	t.eq(await Account.sign_in(), "")
+	t.eq(Account.state, "signed_in")
+	t.eq(int(Services.backend.profile().user.coins), 70, "this phone's unsent progress is kept")
+	t.eq(int(api.saves[uid].data.user.coins), 70, "and sent")
+	_teardown()
+
+
+## A push queued for Alice must never land in Bob's account after a quick switch.
+func test_late_push_never_crosses_accounts(t) -> void:
+	_setup()
+	await _signed_in_new("Alice_1")
+	var a := Account.uid
+	Account.sync.debounce_s = 0.3
+	Services.backend.data.user.coins = 33
+	Services.backend.save()
+	await Account.sign_out()
+	signin.sub = "g-bob"
+	await Account.sign_in()
+	await Account.choose_username("Bob_1")
+	var b := Account.uid
+	await get_tree().create_timer(0.7).timeout
+	t.eq(Account.state, "signed_in", "Bob stays signed in")
+	t.eq(Account.uid, b)
+	t.eq(int(api.saves[b].data.user.coins), 0, "Alice's progress never reaches Bob's account")
+	t.eq(int(Services.backend.profile().user.coins), 0, "nor Bob's phone copy")
+	t.eq(int(api.saves[a].data.user.coins), 33, "Alice's change still reached her account")
+	_teardown()
+
+
+## A revoked session can't delete: the account still exists, so never say it was deleted.
+func test_delete_with_revoked_session_is_not_done(t) -> void:
+	_setup()
+	await _signed_in_new()
+	var uid := Account.uid
+	api.sessions.clear()
+	t.eq(await Account.delete_account(), "no_session")
+	t.ok(api.users.has(uid), "the account still exists")
+	t.eq(Account.state, "signed_out", "signed out: sign in again to delete")
+	_teardown()
+
+
+## Long games: the cloud copy must still fit the service's 64 KB limit.
+func test_long_games_still_fit_the_cloud_limit(t) -> void:
+	var b := LocalBackend.new("user://test_account_long.json")
+	b.load()
+	var pgn := " ".join(PackedStringArray(Array(range(600)).map(func(_i): return "Nxe4+")))
+	for i in LocalBackend.MAX_GAMES:
+		var g: Dictionary = GAME.duplicate()
+		g.pgn = pgn
+		g.created_at = 1800000000 + i
+		b.data.games.append(g)
+	var doc := CloudSync.cloud_doc(b.data)
+	var size := JSON.stringify(doc).to_utf8_buffer().size()
+	t.ok(size < 60000, "fits (%d bytes)" % size)
+	t.eq(str((doc.games as Array).back().pgn), pgn, "the newest game keeps its moves")
+	t.eq(int((doc.games as Array).back().created_at), 1800000000 + LocalBackend.MAX_GAMES - 1)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_account_long.json"))

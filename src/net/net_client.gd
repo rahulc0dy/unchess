@@ -20,6 +20,9 @@ var debug_build := OS.is_debug_build()
 var name := "Guest"
 var token_path := "user://online.cfg"
 var ticket := ""                             # account ticket for the next hello (used once)
+## Signed in: queued messages wait until the server welcomes us as the account
+## ("u:" id), never going out as a throwaway guest it mistook us for.
+var expect_account := false
 var guest_id := ""
 var status := "offline"
 var last_error := ""
@@ -162,9 +165,10 @@ func _receive(msg: Dictionary, now_ms: int) -> void:
 			_welcomed = true
 			_attempt = 0
 			_set_status("online")
-			for text in _outbox:
-				_ws.send_text(text)
-			_outbox.clear()
+			if not expect_account or guest_id.begins_with("u:"):
+				for text in _outbox:
+					_ws.send_text(text)
+				_outbox.clear()
 			welcomed.emit(msg)
 		"pong":
 			pass

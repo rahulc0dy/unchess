@@ -141,6 +141,9 @@ func _account_card() -> Control:
 				"Your progress is saved to your account", UiKit.chevron(), func(): AccountSheets.account(self, _after_account_step))])
 		"connecting":
 			return UiKit.group([AccountSheets.spinner_row()])
+		"needs_username", "choose_progress":      # the player left mid sign-in
+			return UiKit.group([UiKit.row(UiKit.icon("user-round", 22, UiKit.FELT), "Finish signing in",
+				"One more step to save your progress", UiKit.chevron(), func(): _after_account_step(""), "bold")])
 	return UiKit.group([UiKit.row(UiKit.icon("user-round", 22, UiKit.FELT), "Sign in with Google",
 		"Keep your progress on every phone", UiKit.chevron(), _sign_in_tapped, "bold")])
 

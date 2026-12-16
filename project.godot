@@ -36,6 +36,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/unchess_signin/plugin.cfg")
+
 [input_devices]
 
 buffering/agile_event_flushing=true
@@ -52,7 +56,3 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.949, 0.957, 0.945, 1)
-
-[editor_plugins]
-
-enabled=PackedStringArray("res://addons/unchess_signin/plugin.cfg")

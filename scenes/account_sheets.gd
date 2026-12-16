@@ -14,6 +14,7 @@ const ERRORS := {
 	"signups_paused": "New accounts are paused for today. Try again tomorrow.",
 	"too_large": "Your progress is too large to save to your account.",
 	"conflict": "Your account changed on another phone. Choose again.",
+	"no_session": "Your sign-in expired. Sign in again.",
 }
 const USERNAME_ERRORS := {
 	"username_taken": "That name is taken",
@@ -49,7 +50,7 @@ static func spinner_row(title := "Connecting…") -> Control:
 static func username(host: Control, done: Callable) -> void:
 	var s := UiKit.sheet(host, "Choose your username", func():
 		await Account.cancel_sign_in()
-		done.call("cancelled"))
+		_tell(done, "cancelled"))
 	var body: VBoxContainer = s.body
 	body.add_child(UiKit.label("3–20 letters, digits or _. You can't change it later.", UiKit.SMALL, UiKit.MUTED, "text", true))
 	var edit := LineEdit.new()
@@ -78,7 +79,7 @@ static func username(host: Control, done: Callable) -> void:
 			go.disabled = false
 		if e == "" or Account.state == "signed_out":
 			s.close.call()
-			done.call(e)
+			_tell(done, e)
 		else:
 			show_error.call(USERNAME_ERRORS.get(e, message(e)))
 	go.pressed.connect(submit)
@@ -89,7 +90,7 @@ static func progress(host: Control, done: Callable) -> void:
 	var c := Account.progress_choice()
 	var s := UiKit.sheet(host, "Which progress do you want?", func():
 		await Account.cancel_sign_in()
-		done.call("cancelled"))
+		_tell(done, "cancelled"))
 	var body: VBoxContainer = s.body
 	body.add_child(UiKit.group([
 		UiKit.row(UiKit.icon("user-round", 22, UiKit.FELT), "This account: level %d · %s coins" % [int(c.account.level), UiKit.format_int(int(c.account.coins))]),
@@ -106,7 +107,7 @@ static func progress(host: Control, done: Callable) -> void:
 			UiKit.toast(host, message(e), "info" if e == "conflict" else "bad")
 			return
 		s.close.call()
-		done.call(e)
+		_tell(done, e)
 	buttons.append(UiKit.button("Use account progress", func(): choose.call(false), "primary"))
 	buttons.append(UiKit.button("Keep this phone's progress", func(): choose.call(true)))
 	body.add_child(buttons[0])
@@ -122,14 +123,14 @@ static func account(host: Control, done: Callable) -> void:
 	var out := UiKit.row(UiKit.icon("arrow-left-right", 22, UiKit.MUTED), "Sign out", "Progress stays on your account", null, func():
 		s.close.call()
 		await Account.sign_out()
-		done.call("signed_out"))
+		_tell(done, "signed_out"))
 	var del := UiKit.row(UiKit.icon("x", 22, UiKit.DANGER), "Delete account", "", null, func():
 		s.close.call()
 		UiKit.confirm(host, "Delete your account?",
 			"This permanently deletes %s and its progress on every phone. This phone goes back to guest progress." % name,
 			"Delete account", func():
 				var e: String = await Account.delete_account()
-				done.call("deleted" if e == "" else e), true))
+				_tell(done, "deleted" if e == "" else e), true))
 	(del.get_meta("text_box").get_child(0) as Label).add_theme_color_override("font_color", UiKit.DANGER)
 	s.body.add_child(UiKit.group([out, del]))
 
@@ -148,3 +149,10 @@ static func dev_sign_in(host: Control, go: Callable) -> void:
 			return
 		s.close.call()
 		go.call(edit.text.strip_edges()), "primary"))
+
+
+## Reports a step's result, unless the screen that asked has gone meanwhile
+## (it rebuilt itself, or the player moved on).
+static func _tell(done: Callable, code: String) -> void:
+	if done.is_valid():
+		done.call(code)
