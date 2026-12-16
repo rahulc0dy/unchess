@@ -7,6 +7,7 @@ const REWARDS := {
 	"blitz": {"coins": 20, "xp": 35},
 	"rapid": {"coins": 35, "xp": 60},
 	"classical": {"coins": 60, "xp": 100},
+	"untimed": {"coins": 35, "xp": 60},   # same as rapid: no clock, but games run long
 }
 const LOSS_FACTOR := 0.3
 const DRAW_FACTOR := 0.5

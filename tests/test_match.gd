@@ -117,3 +117,33 @@ func test_snapshot_is_plain_data(t) -> void:
 	t.ok(back is Dictionary, "json roundtrip")
 	t.eq(back.fen, gm.board.to_fen())
 	t.eq(int(back.turn_seat), 1)
+
+
+func test_untimed_game_never_times_out(t) -> void:
+	var gm := make_match("standard", "untimed")
+	gm.start()
+	t.ok(not gm.timed, "untimed match reports no clock")
+	gm.tick(10 * 3600 * 1000)
+	t.ok(not gm.over, "ten hours on move does not end the game")
+	play(gm, ["e2e4", "e7e5"])
+	t.ok(not gm.over and gm.move_log.size() == 2, "moves still play normally")
+	t.eq(TimeControls.ALL["untimed"].label, "No clock")
+
+
+func test_untimed_uno_deck_has_no_time_steal(t) -> void:
+	var gm := make_match("uno", "untimed")
+	gm.start()
+	var u: UnoMode = gm.mode
+	var all: Array = u.deck.duplicate() + u.hands[0] + u.hands[1]
+	t.ok(not all.has(Cards.TIME_STEAL), "Time Steal is left out when there is no clock")
+	var timed := make_match("uno", "blitz_5_0")
+	timed.start()
+	var tu: UnoMode = timed.mode
+	t.ok((tu.deck.duplicate() + tu.hands[0] + tu.hands[1]).has(Cards.TIME_STEAL), "timed games keep Time Steal")
+	# reshuffles of an empty deck must not bring it back either
+	u.deck.clear()
+	u.discard_pile.clear()
+	u.hands[0].clear()
+	for i in 30:
+		u._draw(gm, 0, false)
+	t.ok(not u.hands[0].has(Cards.TIME_STEAL), "a rebuilt deck has no Time Steal")

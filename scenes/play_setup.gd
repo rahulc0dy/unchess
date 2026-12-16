@@ -62,9 +62,11 @@ func _build() -> void:
 	for id in TimeControls.ORDER:
 		var info: Dictionary = TimeControls.ALL[id]
 		var parts: PackedStringArray = str(info.label).split(" ")
+		if not TimeControls.is_timed(id):
+			parts = PackedStringArray(["Relaxed", "No clock"])
 		var v := UiKit.vbox(0)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		var n := UiKit.label(parts[1], UiKit.TITLE, UiKit.INK, "num")
+		var n := UiKit.label(parts[1], UiKit.TITLE if TimeControls.is_timed(id) else UiKit.BODY, UiKit.INK, "num")
 		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(n)
 		var cat := UiKit.label(parts[0], UiKit.CAPTION, UiKit.MUTED)

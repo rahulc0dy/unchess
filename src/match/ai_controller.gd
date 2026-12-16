@@ -5,6 +5,12 @@ extends Node
 ## network peer uses.
 
 const MIN_THINK_MS := 350
+## Pause before each move when a person is watching, so the move can be followed.
+const HUMAN_PACE_MS := 1000
+
+## Shortest time between the computer's turn starting and its command. Callers
+## playing against a person raise it (see pace_for_people); AI-only games keep it short.
+var min_think_ms := MIN_THINK_MS
 
 var gm: GameMatch
 var seat := 1
@@ -13,6 +19,15 @@ var rng: SeededRng
 var _thread: Thread
 var _busy := false
 var _token := ""
+
+
+## Wait about a second (varied a little, so it feels less mechanical) before every command.
+func pace_for_people() -> void:
+	min_think_ms = HUMAN_PACE_MS
+
+
+func _pause_ms() -> int:
+	return int(min_think_ms * randf_range(0.85, 1.25)) if min_think_ms > MIN_THINK_MS else min_think_ms
 
 
 func setup(p_gm: GameMatch, p_seat: int, p_difficulty: int) -> void:
@@ -59,7 +74,7 @@ func _maybe_act() -> void:
 	var aw := gm.awaiting()
 	if aw == "discard":
 		_busy = true
-		await get_tree().create_timer(MIN_THINK_MS / 1000.0).timeout
+		await get_tree().create_timer(_pause_ms() / 1000.0).timeout
 		_busy = false
 		if is_inside_tree() and not gm.over and gm.awaiting() == "discard" and gm.current_seat() == seat:
 			gm.submit(seat, {"type": "discard", "index": ChessAI.choose_discard(gm, seat)})
@@ -69,7 +84,7 @@ func _maybe_act() -> void:
 	var card := ChessAI.choose_card(gm, seat, difficulty, rng)
 	if not card.is_empty():
 		_busy = true
-		await get_tree().create_timer(MIN_THINK_MS / 1000.0).timeout
+		await get_tree().create_timer(_pause_ms() / 1000.0).timeout
 		_busy = false
 		if is_inside_tree() and not gm.over and gm.current_seat() == seat:
 			var r := gm.submit(seat, card)
@@ -96,7 +111,7 @@ func _on_searched(m: int, started: int) -> void:
 	if _thread:
 		_thread.wait_to_finish()
 		_thread = null
-	var wait := MIN_THINK_MS - (Time.get_ticks_msec() - started)
+	var wait := _pause_ms() - (Time.get_ticks_msec() - started)
 	if wait > 0 and is_inside_tree():
 		await get_tree().create_timer(wait / 1000.0).timeout
 	_busy = false

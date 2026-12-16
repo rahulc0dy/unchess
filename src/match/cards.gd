@@ -56,10 +56,18 @@ const COLORS := {
 }
 
 
-static func build_deck(rng: SeededRng) -> Array[int]:
+## `without`: cards left out (Time Steal in games with no clock). They are removed
+## after the shuffle so the rng is used the same way whatever is left out.
+static func build_deck(rng: SeededRng, without: Array = []) -> Array[int]:
 	var deck: Array[int] = []
 	for c in ALL:
 		for i in WEIGHTS[c]:
 			deck.append(c)
 	rng.shuffle(deck)
-	return deck
+	if without.is_empty():
+		return deck
+	var kept: Array[int] = []
+	for c in deck:
+		if not without.has(c):
+			kept.append(c)
+	return kept

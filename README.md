@@ -2,7 +2,7 @@
 
 A Godot 4.8 chess game with an RPG layer on top: **Standard**, **Dice** and **Uno Chess**, plus XP and levels, coins, daily, weekly and side quests, achievements, per-mode Elo with rank tiers, and a cosmetics shop.
 
-It is built for Android phones in portrait, and also runs on desktop. v1 is offline: you play the computer (Easy, Medium or Hard) or a second player on the same phone. The code is laid out so that online multiplayer can replace the offline parts without touching the screens.
+It is built for Android phones in portrait, and also runs on desktop. v1 is offline: you play the computer (Easy, Medium or Hard) or a second player on the same phone. Every clock from Bullet 1+0 to Classical 30+0 is offered, plus **No clock** for relaxed games (Uno Chess leaves Time Steal out of the deck when there is no clock). Against a person the computer pauses about a second before each move so you can follow it. The code is laid out so that online multiplayer can replace the offline parts without touching the screens.
 
 - Design: [docs/superpowers/specs/2026-12-16-chess-rpg-design.md](docs/superpowers/specs/2026-12-16-chess-rpg-design.md)
 - Build plan: [docs/superpowers/plans/2026-12-16-chess-rpg.md](docs/superpowers/plans/2026-12-16-chess-rpg.md)
@@ -110,7 +110,7 @@ The plan note left these rules open, so they were decided here. The full list is
 
 ## Credits
 
-- **Archivo** typeface by Omnibus-Type, SIL Open Font License 1.1 (`assets/fonts/Archivo-OFL.txt`).
+- **Nunito** typeface by the Nunito Project Authors, SIL Open Font License 1.1 (`assets/fonts/Nunito-OFL.txt`).
 - **Chessnut** pieces by Alexis Luengas, Apache License 2.0 (`assets/pieces/chessnut/LICENSE.txt`).
 - **Lucide** icons, ISC License (`assets/icons/LICENSE.txt`).
 - **DejaVu Sans** is kept as a fallback font for symbols.

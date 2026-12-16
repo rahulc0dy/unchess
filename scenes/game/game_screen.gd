@@ -49,6 +49,8 @@ func _ready() -> void:
 			var ai := AIController.new()
 			add_child(ai)
 			ai.setup(gm, seat, int(pl.difficulty))
+			if not human_seats.is_empty():
+				ai.pace_for_people()
 	_build()
 	gm.start()
 	_refresh()
@@ -128,10 +130,12 @@ func _build() -> void:
 	_moves_scroll.add_child(mm)
 	_moves_box = UiKit.hbox(10)
 	mm.add_child(_moves_box)
-	root.add_child(_moves_scroll)
+	# spare height goes above the move list, so the moves, both players and the
+	# board stay together as one block
 	var top_space := UiKit.spacer(false)
-	top_space.size_flags_stretch_ratio = 0.5
+	top_space.size_flags_stretch_ratio = 0.4
 	root.add_child(top_space)
+	root.add_child(_moves_scroll)
 
 	root.add_child(_player_strip(1))   # top = opponent; _refresh puts the viewer at the bottom
 
@@ -194,11 +198,12 @@ func _player_strip(slot: int) -> Control:
 	h.add_child(info)
 	var name := UiKit.label("", UiKit.BODY, UiKit.INK, "bold")
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.custom_minimum_size.x = 1
 	var sub := UiKit.label("", UiKit.SMALL, UiKit.MUTED)
 	info.add_child(name)
 	var sub_row := UiKit.hbox(8)
 	sub_row.add_child(sub)
-	var caps := UiKit.hbox(-3)
+	var caps := CapturedView.new()   # draws within the space left, never widens the strip
 	caps.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sub_row.add_child(caps)
 	info.add_child(sub_row)
@@ -383,24 +388,26 @@ func _refresh_strips(viewer: int) -> void:
 	_update_clocks()
 
 
-## Small icons of the pieces this seat has taken, most valuable first.
-func _refresh_captures(box: HBoxContainer, seat: int) -> void:
+## The pieces this seat has taken, plus its material lead.
+func _refresh_captures(view: CapturedView, seat: int) -> void:
 	var taken: Dictionary = gm.stats.seats[seat].captured_types
-	var key := str(taken)
-	if box.get_meta("key", "") == key:
-		return
-	box.set_meta("key", key)
-	UiKit.clear(box)
+	var lead := CapturedView.material(taken) - CapturedView.material(gm.stats.seats[1 - seat].captured_types)
 	var their_color := Piece.BLACK if seat == 0 else Piece.WHITE   # seats keep their starting colour's pieces
-	for t in [Piece.QUEEN, Piece.ROOK, Piece.BISHOP, Piece.KNIGHT, Piece.PAWN]:
-		for i in int(taken.get(str(t), 0)):
-			box.add_child(UiKit.piece_icon(Piece.make(t, their_color), 15))
+	view.show_captures(taken, their_color, lead)
 
 
 func _update_clocks() -> void:
 	for slot in _strips:
 		var s: Dictionary = _strips[slot]
 		if not s.has("seat"):
+			continue
+		var active_turn: bool = not gm.over and gm.current_seat() == s.seat
+		if s.get("turn_ring", null) != active_turn:
+			# the king disc gets a green ring on the side to move (the only turn cue with no clock)
+			s.turn_ring = active_turn
+			s.disc.add_theme_stylebox_override("panel", UiKit.box(UiKit.SURFACE, 99, UiKit.FELT if active_turn else UiKit.LINE, 2 if active_turn else 1, 3, 3))
+		if not gm.timed:
+			s.clock_box.visible = false
 			continue
 		var ms: int = gm.clock_ms[s.seat]
 		var secs := ceili(ms / 1000.0)

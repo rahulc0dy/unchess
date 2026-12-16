@@ -20,6 +20,7 @@ var mode: ModeHandler
 var stats := MatchStats.new()
 var clock_ms: Array[int] = [0, 0]
 var increment_ms := 0
+var timed := true          # false for "No clock": clocks never run and nobody loses on time
 var over := false
 var started := false
 var result := {"winner_seat": -1, "reason": ""}
@@ -43,6 +44,7 @@ static func create(cfg: MatchConfig) -> GameMatch:
 	var tc: Dictionary = TimeControls.ALL.get(cfg.time_control, TimeControls.ALL["blitz_5_0"])
 	gm.clock_ms = [tc.base * 1000, tc.base * 1000]
 	gm.increment_ms = tc.inc * 1000
+	gm.timed = int(tc.base) > 0
 	gm.mode = load(MODE_SCRIPTS.get(cfg.mode, MODE_SCRIPTS.standard)).new()
 	gm.mode.setup(gm)
 	return gm
@@ -226,6 +228,8 @@ func tick(delta_ms: int) -> void:
 		return
 	elapsed_ms += delta_ms
 	time_used_ms[turn_seat] += delta_ms
+	if not timed:
+		return
 	clock_ms[turn_seat] -= delta_ms
 	if clock_ms[turn_seat] <= 0:
 		clock_ms[turn_seat] = 0
@@ -255,6 +259,7 @@ func snapshot() -> Dictionary:
 		"config": config.to_dict(),
 		"fen": board.to_fen(),
 		"clock_ms": clock_ms.duplicate(),
+		"timed": timed,
 		"turn_seat": turn_seat,
 		"awaiting": awaiting(),
 		"over": over,

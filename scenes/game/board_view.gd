@@ -60,7 +60,7 @@ func note_move(uci: String, piece: int) -> void:
 		_anim_tween.kill()
 	_anim = {"piece": piece, "from": _last_from, "to": _last_to, "t": 0.0}
 	_anim_tween = create_tween()
-	_anim_tween.tween_method(_set_anim_t, 0.0, 1.0, 0.16)
+	_anim_tween.tween_method(_set_anim_t, 0.0, 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_anim_tween.tween_callback(func(): _anim = {}; queue_redraw())
 
 

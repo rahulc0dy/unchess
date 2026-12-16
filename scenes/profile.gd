@@ -2,7 +2,7 @@ extends Control
 ## Profile: identity, level, title, ratings, lifetime stats, recent games and settings.
 
 const CREDITS := [
-	["Archivo typeface", "Omnibus-Type, SIL Open Font License 1.1"],
+	["Nunito typeface", "The Nunito Project Authors, SIL Open Font License 1.1"],
 	["DejaVu Sans (fallback font)", "DejaVu fonts licence (Bitstream Vera)"],
 	["Chessnut pieces", "Alexis Luengas, Apache License 2.0"],
 	["Lucide icons", "Lucide contributors, ISC License"],

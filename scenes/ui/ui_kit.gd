@@ -5,8 +5,9 @@ extends RefCounted
 ## 360 x 640 and stretches to the device.
 ##
 ## Look: light and flat. One accent (felt green) for actions and selection;
-## gold and violet appear only next to coin and gem amounts. Numbers (clocks,
-## ratings, levels, prices) use the expanded cut of Archivo.
+## gold and violet appear only next to coin and gem amounts. Type is Nunito, a
+## rounded face that reads as a game; numbers use its heavy weight with
+## fixed-width digits so clocks don't wobble.
 
 # ---------------------------------------------------------------- tokens
 
@@ -52,15 +53,15 @@ static var _sheets: Array = []
 static func font(kind := "text") -> Font:
 	if _fonts.has(kind):
 		return _fonts[kind]
-	var base: FontFile = load("res://assets/fonts/Archivo.ttf")
+	var base: FontFile = load("res://assets/fonts/Nunito.ttf")
 	if base.fallbacks.is_empty():
 		var fb: Array[Font] = [load("res://assets/fonts/DejaVuSans.ttf") as Font]
 		base.fallbacks = fb
-	var spec: Array = {"text": [400, 100], "medium": [540, 100], "bold": [680, 100], "num": [680, 112], "display": [800, 125]}.get(kind, [400, 100])
+	var weight: int = {"text": 500, "medium": 650, "bold": 800, "num": 800, "display": 900}.get(kind, 500)
 	var ts := TextServerManager.get_primary_interface()
 	var fv := FontVariation.new()
 	fv.base_font = base
-	fv.variation_opentype = {ts.name_to_tag("wght"): spec[0], ts.name_to_tag("wdth"): spec[1]}
+	fv.variation_opentype = {ts.name_to_tag("wght"): weight}
 	if kind == "num" or kind == "display":
 		fv.opentype_features = {ts.name_to_tag("tnum"): 1}
 	_fonts[kind] = fv

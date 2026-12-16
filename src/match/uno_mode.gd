@@ -23,10 +23,15 @@ var turn_card: Array[int] = [-1, -1]   # card played on each seat's latest turn
 
 
 func setup(gm) -> void:
-	deck = Cards.build_deck(gm.rng)
+	deck = Cards.build_deck(gm.rng, _left_out(gm))
 	for i in START_HAND:
 		for seat in 2:
 			_draw(gm, seat, false)
+
+
+## Cards that do nothing in this game (Time Steal without a clock).
+func _left_out(gm) -> Array:
+	return [] if gm.timed else [Cards.TIME_STEAL]
 
 
 func _draw(gm, seat: int, announce := true) -> void:
@@ -35,7 +40,7 @@ func _draw(gm, seat: int, announce := true) -> void:
 		discard_pile.clear()
 		gm.rng.shuffle(deck)
 		if deck.is_empty():
-			deck = Cards.build_deck(gm.rng)
+			deck = Cards.build_deck(gm.rng, _left_out(gm))
 	var card: int = deck.pop_back()
 	hands[seat].append(card)
 	var s: Dictionary = gm.stats.seats[seat]

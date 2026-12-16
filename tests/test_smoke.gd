@@ -345,3 +345,75 @@ func test_game_layout_stays_still(t) -> void:
 		inst.queue_free()
 		await _frames(2)
 	get_tree().root.size = old
+
+
+## Late in a game each side may have taken 15 pieces; the strips used to grow
+## wider than the phone, pushing the board and clocks off the right edge.
+func test_many_captures_keep_game_on_screen(t) -> void:
+	_use_test_save()
+	var old := await _phone_window()
+	var cfg := MatchConfig.new()
+	cfg.mode = "standard"
+	cfg.players = [{"kind": "human", "name": "Player", "difficulty": 1}, {"kind": "ai", "name": "Easy computer", "difficulty": 0}]
+	Services.pending_config = cfg
+	var inst: Control = await _show("game")
+	var all := {str(Piece.PAWN): 8, str(Piece.KNIGHT): 2, str(Piece.BISHOP): 2, str(Piece.ROOK): 2, str(Piece.QUEEN): 1}
+	inst.gm.stats.seats[0].captured_types = all.duplicate()
+	inst.gm.stats.seats[1].captured_types = all.duplicate()
+	inst._queue_refresh()
+	await _frames(4)
+	var w := inst.get_viewport_rect().size.x
+	var root: Control = inst.get_child(1)
+	t.ok(root.size.x <= w + 0.5, "game screen is no wider than the phone (%d > %d)" % [root.size.x, w])
+	var br: Rect2 = inst.board_view.get_global_rect()
+	t.ok(br.position.x >= -0.5 and br.end.x <= w + 0.5, "board is fully on screen (%s)" % str(br))
+	for slot in inst._strips:
+		var cb: Rect2 = inst._strips[slot].clock_box.get_global_rect()
+		t.ok(cb.end.x <= w + 0.5, "clock %d is fully on screen (%s)" % [slot, str(cb)])
+	inst.queue_free()
+	await _frames(2)
+	get_tree().root.size = old
+
+
+## Against a person the computer waits about a second before each move, so the
+## move can be seen (it used to answer in a third of a second).
+func test_computer_pauses_before_moving_against_a_person(t) -> void:
+	_use_test_save()
+	var cfg := MatchConfig.new()
+	cfg.mode = "standard"
+	cfg.seed = 3
+	cfg.players = [{"kind": "human", "name": "You", "difficulty": 1}, {"kind": "ai", "name": "CPU", "difficulty": 1}]
+	Services.pending_config = cfg
+	var inst: Control = await _show("game")
+	inst.board_view.move_requested.emit("e2e4")
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 700:
+		await _frames(1)
+	t.eq(inst.gm.move_log.size(), 1, "no reply yet after 0.7 s")
+	while Time.get_ticks_msec() - start < 3000 and inst.gm.move_log.size() < 2:
+		await _frames(1)
+	t.eq(inst.gm.move_log.size(), 2, "the computer replied within 3 s")
+	inst.queue_free()
+	await _frames(2)
+
+
+func test_no_clock_game_hides_clocks(t) -> void:
+	_use_test_save()
+	var cfg := MatchConfig.new()
+	cfg.mode = "uno"
+	cfg.time_control = "untimed"
+	cfg.players = [{"kind": "human", "name": "You", "difficulty": 1}, {"kind": "ai", "name": "CPU", "difficulty": 1}]
+	Services.pending_config = cfg
+	var inst: Control = await _show("game")
+	await _frames(3)
+	for slot in inst._strips:
+		t.ok(not inst._strips[slot].clock_box.visible, "clock %d hidden" % slot)
+	inst.gm.tick(3600 * 1000)
+	t.ok(not inst.gm.over, "an hour on move is fine")
+	inst.queue_free()
+	await _frames(2)
+	_use_test_save()
+	var setup: Control = await _show("setup")
+	t.ok(_find_with_label(setup, "No clock", func(c): return c is Button) != null, "setup offers No clock")
+	setup.queue_free()
+	await _frames(1)
