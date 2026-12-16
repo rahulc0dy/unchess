@@ -32,7 +32,9 @@ type ConflictError struct {
 	Data     []byte
 }
 
-func (e *ConflictError) Error() string { return fmt.Sprintf("save conflict at revision %d", e.Revision) }
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("save conflict at revision %d", e.Revision)
+}
 func (e *ConflictError) Unwrap() error { return ErrConflict }
 
 type User struct {
@@ -86,6 +88,15 @@ func (s *Store) UpsertGoogleUser(ctx context.Context, sub string) (User, bool, e
 	}
 	u, err := scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users u WHERE u.google_sub = $1`, sub))
 	return u, tag.RowsAffected() == 1, err
+}
+
+// FindGoogleUser returns the account for a Google subject, or ErrNoUser.
+func (s *Store) FindGoogleUser(ctx context.Context, sub string) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users u WHERE u.google_sub = $1`, sub))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNoUser
+	}
+	return u, err
 }
 
 func (s *Store) CountUsersCreatedSince(ctx context.Context, t time.Time) (int, error) {

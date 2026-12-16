@@ -278,3 +278,16 @@ func TestMigrationsIdempotent(t *testing.T) {
 		t.Fatalf("data kept: created=%v %v", created, err)
 	}
 }
+
+func TestFindGoogleUser(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	if _, err := s.FindGoogleUser(ctx, "a"); !errors.Is(err, ErrNoUser) {
+		t.Fatalf("unknown sub: got %v", err)
+	}
+	u := newUser(t, s, "a")
+	got, err := s.FindGoogleUser(ctx, "a")
+	if err != nil || got.ID != u.ID {
+		t.Fatalf("got %+v %v", got, err)
+	}
+}
