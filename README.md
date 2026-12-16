@@ -1,4 +1,4 @@
-# Chess RPG
+# Unchess
 
 A Godot 4.8 chess game with an RPG layer on top: **Standard**, **Dice** and **Uno Chess**, plus XP and levels, coins, daily, weekly and side quests, achievements, per-mode Elo with rank tiers, and a cosmetics shop.
 
@@ -13,7 +13,7 @@ It is built for Android phones in portrait, and also runs on desktop. v1 is offl
 godot --path .
 ```
 
-Open the project in the editor with `godot -e --path .`. Your progress is saved to `user://save.json`, which on Linux is `~/.local/share/godot/app_userdata/Chess RPG/save.json`.
+Open the project in the editor with `godot -e --path .`. Your progress is saved to `user://save.json`, which on Linux is `~/.local/share/godot/app_userdata/Unchess/save.json`.
 
 Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away, turn on **Profile → Settings → Unlock all modes**.
 
@@ -22,13 +22,13 @@ Uno Chess unlocks at level 10 and Dice Chess at level 15. To try them right away
 The project exports a debug APK for arm64 and 32-bit ARM phones (Android 7 and newer):
 
 ```bash
-godot --headless --path . --export-debug "Android" build/chess-rpg.apk
+godot --headless --path . --export-debug "Android" build/unchess.apk
 ```
 
 Install it on a phone with USB debugging turned on:
 
 ```bash
-~/Android/Sdk/platform-tools/adb install -r build/chess-rpg.apk
+~/Android/Sdk/platform-tools/adb install -r build/unchess.apk
 ```
 
 This needs, once per machine:
@@ -36,7 +36,7 @@ This needs, once per machine:
 - The Android SDK in `~/Android/Sdk` with `platform-tools`, `build-tools;36.1.0` and `platforms;android-36`.
 - A JDK (OpenJDK 27 works) and a debug keystore. Godot reads their paths from `export/android/*` in the editor settings.
 
-The preset lives in `export_presets.cfg` (package `com.chessrpg.game`, portrait, vibrate permission only). For a Play Store release you need your own release keystore, a Gradle build to produce an AAB, and a new package name you own.
+The preset lives in `export_presets.cfg` (package `com.unchess.game`, app name Unchess, portrait, internet and vibrate permissions). For a Play Store release you need your own release keystore, a Gradle build to produce an AAB, and a new package name you own.
 
 ## Tests
 

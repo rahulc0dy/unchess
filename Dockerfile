@@ -1,5 +1,5 @@
 # The online game server, built from source. Render builds this on every push
-# (see render.yaml); locally: docker build -t chess-server . && docker run -p 8787:8787 chess-server
+# (see render.yaml); locally: docker build -t unchess-server . && docker run -p 8787:8787 unchess-server
 #
 # Settings (environment): PORT, BIND, PROXIED=1 behind a TLS proxy such as
 # Render's, or TLS_CERT + TLS_KEY to serve wss:// directly.
