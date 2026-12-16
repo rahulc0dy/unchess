@@ -74,22 +74,21 @@ func _hero() -> Control:
 	p.add_theme_stylebox_override("panel", UiKit.box(UiKit.FELT, 24, Color(0, 0, 0, 0), 0, 0, 0))
 	p.custom_minimum_size = Vector2(0, 184)
 	p.clip_contents = true
-	var layer := Control.new()
+	var layer := Control.new()    # the knight art; takes no room
 	p.add_child(layer)
 	var knight := UiKit.piece_icon(Piece.make(Piece.KNIGHT, Piece.WHITE), 190, {"white": Color("#ffffff"), "white_outline": UiKit.FELT_DARK})
 	knight.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	knight.offset_left = -170
+	knight.offset_left = -186
 	knight.offset_top = -150
-	knight.offset_right = 20
+	knight.offset_right = 4
 	knight.offset_bottom = 40
 	layer.add_child(knight)
-	var m := UiKit.margin(20, 18, 20, 18)
-	m.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(m)
+	var m := UiKit.margin(20, 18, 20, 20)    # sizes the card, so the button never spills out
+	p.add_child(m)
 	var v := UiKit.vbox(6)
 	m.add_child(v)
 	v.add_child(UiKit.label("Play", 40, UiKit.SURFACE, "display"))
-	v.add_child(UiKit.label("Against the computer\nor a friend on this phone", UiKit.BODY, Color(UiKit.SURFACE, 0.82)))
+	v.add_child(UiKit.label("Against the computer\nor a friend", UiKit.BODY, Color(UiKit.SURFACE, 0.82)))
 	v.add_child(UiKit.spacer(false))
 	var h := UiKit.hbox(8)
 	v.add_child(h)

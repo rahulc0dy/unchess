@@ -62,7 +62,10 @@ func _chain(c: Dictionary) -> Control:
 	var step := int(c.step)
 	var rows: Array = []
 	var status := "Complete" if c.done else ("Step %d of %d" % [step + 1, c.steps.size()] if unlocked else "Unlocks at level %d" % int(c.unlock_level))
-	var head := UiKit.row(null, str(c.name), str(c.blurb), UiKit.label(status, UiKit.SMALL, UiKit.FELT if c.done else UiKit.MUTED, "medium"), Callable(), "bold")
+	var head := UiKit.row(null, str(c.name), str(c.blurb), null, Callable(), "bold")
+	var head_text: VBoxContainer = head.get_meta("text_box")
+	head_text.add_child(UiKit.gap(2))
+	head_text.add_child(UiKit.label(status, UiKit.SMALL, UiKit.FELT if c.done else UiKit.MUTED, "medium"))
 	rows.append(head)
 	for i in c.steps.size():
 		var st: Dictionary = c.steps[i]
@@ -87,10 +90,15 @@ func _chain(c: Dictionary) -> Control:
 		if current and int(st.target) > 1:
 			var bar := UiKit.progress(int(c.progress), int(st.target))
 			v.add_child(bar)
-		var reward := UiKit.hbox(4)
-		reward.add_child(UiKit.amount("coin", int(st.coins), UiKit.SMALL, "+", UiKit.COIN_INK if (current or not done) else UiKit.FAINT))
+		var reward := UiKit.vbox(2)    # stacked, so long reward names don't squeeze the step text
+		reward.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var coins := UiKit.amount("coin", int(st.coins), UiKit.SMALL, "+", UiKit.COIN_INK if (current or not done) else UiKit.FAINT)
+		coins.alignment = BoxContainer.ALIGNMENT_END
+		reward.add_child(coins)
 		if st.has("reward_extra"):
-			reward.add_child(UiKit.label("+ " + _extra_name(st.reward_extra), UiKit.CAPTION, UiKit.GEM, "medium"))
+			var extra := UiKit.label("+ " + _extra_name(st.reward_extra), UiKit.CAPTION, UiKit.GEM, "medium")
+			extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			reward.add_child(extra)
 		h.add_child(reward)
 		rows.append(m)
 	var g := UiKit.group(rows)

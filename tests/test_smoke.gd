@@ -417,3 +417,69 @@ func test_no_clock_game_hides_clocks(t) -> void:
 	t.ok(_find_with_label(setup, "No clock", func(c): return c is Button) != null, "setup offers No clock")
 	setup.queue_free()
 	await _frames(1)
+
+
+# ---------------------------------------------------------------- layout on phones
+
+func _ancestor_panel(c: Node) -> PanelContainer:
+	var n := c.get_parent()
+	while n and not (n is PanelContainer):
+		n = n.get_parent()
+	return n
+
+
+## Some Android phones add their own display scaling (seen at 1.25x), which left
+## the screens 288 dp wide. The app scales back to the 360 dp design width.
+## (Headless Godot ignores the content scale, so this checks the arithmetic.)
+func test_layout_keeps_design_width_under_os_scaling(t) -> void:
+	t.ok(is_equal_approx(Services.fitted_scale(288.0, 1.25), 1.0), "288 dp at 1.25x goes back to 1.0")
+	t.ok(is_equal_approx(Services.fitted_scale(288.0, 1.0), 0.8), "288 dp at 1.0x shrinks to 0.8")
+	t.ok(is_equal_approx(Services.fitted_scale(360.0, 1.0), 1.0), "360 dp is left alone")
+	t.ok(is_equal_approx(Services.fitted_scale(451.0, 1.25), 1.25), "wider screens are left alone")
+	t.ok(is_equal_approx(Services.fitted_scale(0.0, 1.0), 1.0), "no size yet: left alone")
+
+
+func test_home_hero_fits_its_button(t) -> void:
+	_use_test_save()
+	var old := await _phone_window()
+	var inst: Control = await _show("menu")
+	var btn := _find_with_label(inst, "New game", func(c): return c is Button)
+	if t.ok(btn != null, "hero has a New game button"):
+		var card := _ancestor_panel(btn).get_global_rect()
+		var r := btn.get_global_rect()
+		t.ok(r.end.y <= card.end.y - 8.0, "button sits inside the hero card (button ends %.0f, card %.0f)" % [r.end.y, card.end.y])
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+
+
+func test_quest_chain_titles_get_full_width(t) -> void:
+	_use_test_save()
+	var old := await _phone_window()
+	var inst: Control = await _show("quests")
+	var title: Label = _find_with_label(inst, "Fortune Favors the Bold", func(c): return c is Label)
+	if t.ok(title != null, "locked chain is listed"):
+		t.ok(title.get_line_count() == 1, "chain title stays on one line (lines %d)" % title.get_line_count())
+		var card := _ancestor_panel(title).get_global_rect()
+		t.ok(title.size.x >= card.size.x - 48.0, "title spans the card (%.0f of %.0f)" % [title.size.x, card.size.x])
+	inst.queue_free()
+	await _frames(1)
+	get_tree().root.size = old
+
+
+func _all_controls(n: Node, out: Array) -> Array:
+	if n is Control:
+		out.append(n)
+	for c in n.get_children():
+		_all_controls(c, out)
+	return out
+
+
+func test_toast_never_takes_touches(t) -> void:
+	var host := Control.new()
+	add_child(host)
+	UiKit.toast(host, "Saved", "good")
+	var blocking := _all_controls(host.get_child(0), []).filter(func(c): return c.mouse_filter != Control.MOUSE_FILTER_IGNORE)
+	t.ok(blocking.is_empty(), "every part of a toast ignores input (%d don't)" % blocking.size())
+	host.queue_free()
+	await _frames(1)
