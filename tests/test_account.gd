@@ -390,3 +390,9 @@ func test_new_account_conflict_offers_choice(t) -> void:
 	t.eq(Account.state, "choose_progress", "the player chooses, as when both have progress")
 	t.eq(_guest_file_coins(), 50, "this phone's progress is untouched")
 	_teardown()
+
+
+func test_android_provider_unavailable_on_desktop(t) -> void:
+	var p := AndroidSignIn.new()
+	t.eq(await p.sign_in("client.apps.googleusercontent.com", "n"), {"ok": false, "error": "unavailable"}, "no sheet without the Android plugin")
+	p.sign_out()          # harmless without it
