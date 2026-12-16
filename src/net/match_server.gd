@@ -47,6 +47,8 @@ var proxied := false
 var _tcp := TCPServer.new()
 var _tls: TLSOptions = null
 var _peers: Array[Peer] = []
+## The secret shared with the accounts service. Empty: every ticket is refused.
+var ticket_secret := PackedByteArray()
 var _guests_by_hash := {}       # sha256(token) -> Guest
 var _guests := {}               # guest id -> Guest
 var _rooms := {}                # code -> NetRoom
@@ -325,10 +327,29 @@ func _hello(p: Peer, msg: Dictionary, now_ms: int) -> void:
 		_close(p, 1008, "version", now_ms)
 		return
 	var g: Guest = null
-	var token = msg.get("token")
-	if Protocol.valid_token(token):
-		g = _guests_by_hash.get(Protocol.hash_token(token))
 	var new_token := ""
+	if msg.has("ticket"):
+		# A signed-in player: the accounts service vouches for the account.
+		var who := Protocol.verify_ticket(msg.get("ticket"), ticket_secret, int(Time.get_unix_time_from_system()))
+		if who.is_empty():
+			_error(p, "bad_ticket")
+			_close(p, 1008, "bad_ticket", now_ms)
+			return
+		var id := "u:" + str(who.uid)
+		g = _guests.get(id)
+		if g == null:
+			g = Guest.new()
+			g.id = id
+			_guests[id] = g
+		else:
+			_guests_by_hash.erase(g.token_hash)    # a fresh ticket retires the old resume token
+		new_token = Protocol.new_token()
+		g.token_hash = Protocol.hash_token(new_token)
+		_guests_by_hash[g.token_hash] = g
+		g.name = str(who.name)
+	var token = msg.get("token")
+	if g == null and Protocol.valid_token(token):
+		g = _guests_by_hash.get(Protocol.hash_token(token))
 	if g == null:
 		if not _may_add_guest(p.ip, now_ms):
 			_error(p, "busy")
@@ -340,7 +361,8 @@ func _hello(p: Peer, msg: Dictionary, now_ms: int) -> void:
 		g.token_hash = Protocol.hash_token(new_token)
 		_guests_by_hash[g.token_hash] = g
 		_guests[g.id] = g
-	g.name = Protocol.sanitize_name(msg.get("name"))
+	if not g.id.begins_with("u:"):
+		g.name = Protocol.sanitize_name(msg.get("name"))    # accounts keep their username
 	g.last_ms = now_ms
 	if g.peer and g.peer != p:
 		var old := g.peer

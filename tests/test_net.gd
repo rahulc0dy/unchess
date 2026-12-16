@@ -6,6 +6,8 @@ var srv: MatchServer
 var clients: Array[NetClient] = []
 var inbox := {}         # NetClient -> [messages]
 var raws: Array[WebSocketPeer] = []
+var raw_inbox := {}     # WebSocketPeer -> [messages]
+const SECRET_HEX := "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
 
 
 func _setup() -> void:
@@ -49,6 +51,10 @@ func _poll() -> void:
 		c.poll(now)
 	for r in raws:
 		r.poll()
+		while raw_inbox.has(r) and r.get_available_packet_count() > 0:
+			var m := Protocol.parse(r.get_packet().get_string_from_utf8(), Protocol.MAX_SERVER_MESSAGE_BYTES, Protocol.MAX_SERVER_DEPTH)
+			if not m.is_empty():
+				(raw_inbox.get_or_add(r, []) as Array).append(m)
 
 
 ## Polls until cond() is true (or the time runs out). Returns cond().
@@ -91,6 +97,36 @@ func _raw() -> WebSocketPeer:
 	r.connect_to_url(_url())
 	raws.append(r)
 	_until(func(): return r.get_ready_state() == WebSocketPeer.STATE_OPEN)
+	return r
+
+
+func _raw_last(r: WebSocketPeer, t: String) -> Dictionary:
+	var box: Array = raw_inbox.get(r, [])
+	for i in range(box.size() - 1, -1, -1):
+		if box[i].t == t:
+			return box[i]
+	return {}
+
+
+## Why the server refused a raw connection: its error message, or (when that
+## arrived together with the close frame and was lost) the close reason.
+func _refusal(r: WebSocketPeer) -> String:
+	var code := str(_raw_last(r, "error").get("code", ""))
+	if code == "" and _closed(r):
+		code = r.get_close_reason()
+	return code
+
+
+func _ticket(uid: String, name: String, exp_in := 300) -> String:
+	return load("res://tests/test_protocol.gd").sign_ticket(SECRET_HEX.hex_decode(), uid, name, int(Time.get_unix_time_from_system()) + exp_in)
+
+
+## A raw connection that says hello with a ticket.
+func _ticket_hello(ticket: String, name := "Typed name") -> WebSocketPeer:
+	var r := _raw()
+	raw_inbox[r] = []
+	r.send_text(Protocol.encode("hello", {"v": Protocol.VERSION, "name": name, "ticket": ticket}))
+	_until(func(): return not _raw_last(r, "welcome").is_empty() or not _raw_last(r, "error").is_empty() or _closed(r))
 	return r
 
 
@@ -445,4 +481,97 @@ func test_tls_is_terminated_by_the_server(t) -> void:
 			got.append(Protocol.parse(r.get_packet().get_string_from_utf8(), Protocol.MAX_SERVER_MESSAGE_BYTES, Protocol.MAX_SERVER_DEPTH))
 		return not got.is_empty()), "and the server answers over TLS")
 	t.eq(got[0].get("t", ""), "welcome")
+	_teardown()
+
+
+# ---------------------------------------------------------------- account tickets
+
+func test_ticket_hello_uses_account_identity(t) -> void:
+	_setup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	var r := _ticket_hello(_ticket("42", "Rahul_1"), "Someone Else")
+	var w := _raw_last(r, "welcome")
+	t.eq(w.get("id"), "u:42", "the account is the identity")
+	t.ok(Protocol.valid_token(w.get("token")), "with a resume token")
+	r.send_text(Protocol.encode("create", {"mode": "standard", "tc": "blitz_5_0", "color": "white"}))
+	_until(func(): return not _raw_last(r, "created").is_empty())
+	var b := _client("Bob")
+	b.join(str(_raw_last(r, "created").code))
+	t.ok(_until(func(): return not _last(b, "start").is_empty()), "a friend joins")
+	t.eq(_last(b, "start").names, ["Rahul_1", "Bob"], "the opponent sees the account name, not the typed one")
+	_teardown()
+
+
+func test_bad_ticket_closes(t) -> void:
+	_setup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	for tk in [_ticket("42", "Rahul_1", -5), _ticket("42", "Rahul_1").replace(".", ".x"), "nonsense"]:
+		var r := _ticket_hello(tk)
+		t.ok(_until(func(): return _closed(r)), "the connection is closed")
+		t.eq(_refusal(r), "bad_ticket", "refused: %s" % tk.left(12))
+		t.ok(_raw_last(r, "welcome").is_empty(), "no identity handed out")
+	_teardown()
+
+
+func test_tickets_refused_without_secret(t) -> void:
+	_setup()
+	var r := _ticket_hello(_ticket("42", "Rahul_1"))
+	_until(func(): return _closed(r))
+	t.eq(_refusal(r), "bad_ticket", "a server with no secret trusts no ticket")
+	_teardown()
+
+
+## The account plays, drops, and comes back with only the resume token: no Go needed.
+func _account_in_game() -> Array:
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	var r := _ticket_hello(_ticket("42", "Rahul_1"))
+	var token := str(_raw_last(r, "welcome").token)
+	r.send_text(Protocol.encode("create", {"mode": "standard", "tc": "blitz_5_0", "color": "white"}))
+	_until(func(): return not _raw_last(r, "created").is_empty())
+	var b := _client("Bob")
+	b.join(str(_raw_last(r, "created").code))
+	_until(func(): return not _last(b, "start").is_empty() and not _raw_last(r, "start").is_empty())
+	return [r, token, b]
+
+
+func _token_file(label: String, token: String) -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("guest", "token", token)
+	cf.save("user://test_online_%s.cfg" % label)
+
+
+func test_account_resumes_with_token_only(t) -> void:
+	_setup()
+	var got := _account_in_game()
+	var r: WebSocketPeer = got[0]
+	r.close()
+	_until(func(): return _closed(r))
+	_token_file("Rahul", got[1])
+	var back := _client("Rahul")
+	t.ok(_until(func(): return not _last(back, "start").is_empty()), "the account gets its game back")
+	t.eq(int(_last(back, "start").seat), 0, "same seat")
+	t.ok(_last(back, "start").resumed)
+	t.eq(back.guest_id, "u:42")
+	_teardown()
+
+
+func test_new_ticket_rotates_token(t) -> void:
+	_setup()
+	var got := _account_in_game()
+	var r2 := _ticket_hello(_ticket("42", "Rahul_1"))
+	t.ok(str(_raw_last(r2, "welcome").get("token", "")) != got[1], "a new ticket hello issues a new token")
+	_token_file("Stale", got[1])
+	var stale := _client("Stale")
+	_until(func(): return stale.is_online())
+	t.ok(stale.guest_id != "u:42", "the old token no longer opens the account")
+	_teardown()
+
+
+func test_account_second_device_replaces(t) -> void:
+	_setup()
+	var got := _account_in_game()
+	var r: WebSocketPeer = got[0]
+	var r2 := _ticket_hello(_ticket("42", "Rahul_1"))
+	t.ok(_until(func(): return not _raw_last(r2, "start").is_empty()), "the second phone gets the game")
+	t.ok(_until(func(): return _refusal(r) == "replaced"), "the first is told")
 	_teardown()
