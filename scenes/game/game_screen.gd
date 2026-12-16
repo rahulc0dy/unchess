@@ -138,6 +138,8 @@ func _on_online_message(msg: Dictionary) -> void:
 func _on_online_status(status: String) -> void:
 	if status == "connecting" and not gm.over:
 		_toast("Reconnecting…", UiKit.MUTED)
+	elif status == "guest_fallback":
+		_toast(Online.notice, UiKit.MUTED)
 
 
 func _update_rematch_button() -> void:

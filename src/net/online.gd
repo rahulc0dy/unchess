@@ -18,6 +18,14 @@ var opponent_online := true
 var create_request := {}        # {mode, tc, color} from New game, sent once online
 var _keep_alive := false        # a screen wants the connection open
 var test_url = null             # tests point the app at their own server
+var guest_token_path := "user://online.cfg"
+## Signed-in players: the account id, and an awaitable returning a fresh
+## ticket from the accounts service ("" when it can't). Set by Account.
+var account_uid := ""
+var ticket_source: Callable
+var notice := ""                # shown by the online screens, e.g. "playing as a guest"
+var _guest_fallback := false
+var _ticket_pending := false
 
 
 func _ready() -> void:
@@ -26,6 +34,8 @@ func _ready() -> void:
 		return
 	client.message.connect(_on_message)
 	client.status_changed.connect(func(s): status_changed.emit(s))
+	client.ticket_refused.connect(_on_ticket_refused)
+	client.welcomed.connect(_on_welcomed)
 	# A returning player may have a game to get back to.
 	if FileAccess.file_exists(client.token_path) and server_url() != "":
 		start(false)
@@ -59,10 +69,73 @@ func set_dev_url(u: String) -> void:
 
 
 ## Connects (if not already). False when no usable server address is set.
+## Signed-in players connect as their account: with the game server's resume
+## token when there is one, else with a fresh ticket from the accounts service.
 func start(keep := true) -> bool:
 	_keep_alive = _keep_alive or keep
 	client.name = str(Services.backend.profile().user.username) if Services.backend else "Guest"
-	return client.open(server_url(), Time.get_ticks_msec())
+	var url := server_url()
+	if not Protocol.url_allowed(url, client.debug_build):
+		return client.open(url, Time.get_ticks_msec())    # refuses and records why
+	var as_account := account_uid != "" and not _guest_fallback
+	var path := ("user://online_%s.cfg" % account_uid) if as_account else guest_token_path
+	if client.token_path != path:
+		client.close()
+		client.token_path = path
+	if as_account and not FileAccess.file_exists(path) and client.status == "offline":
+		_open_with_ticket(url)
+		return true
+	if _ticket_pending:
+		return true
+	return client.open(url, Time.get_ticks_msec())
+
+
+## Signs the connection in or out of an account ("" = guest). Account calls this.
+func set_account(uid: String) -> void:
+	if uid == account_uid and not _guest_fallback:
+		return
+	account_uid = uid
+	_guest_fallback = false
+	notice = ""
+	if client.status != "offline":
+		client.close()
+		start(_keep_alive)
+
+
+func _open_with_ticket(url: String) -> void:
+	_ticket_pending = true
+	status_changed.emit("connecting")
+	var tk := ""
+	if ticket_source.is_valid():
+		tk = str(await ticket_source.call())
+	_ticket_pending = false
+	if tk == "":
+		_fall_back_to_guest()
+		return
+	client.ticket = tk
+	client.open(url, Time.get_ticks_msec())
+
+
+## A signed-in player whose resume token the game server no longer knows (it
+## restarted) is welcomed as a new guest: sign in again with a ticket instead.
+func _on_welcomed(m: Dictionary) -> void:
+	if account_uid != "" and not _guest_fallback and not str(m.get("id", "")).begins_with("u:"):
+		client.close()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(client.token_path))
+		_open_with_ticket(server_url())
+
+
+func _on_ticket_refused() -> void:
+	_fall_back_to_guest()
+
+
+func _fall_back_to_guest() -> void:
+	_guest_fallback = true
+	notice = "Playing as a guest: your account couldn't be confirmed."
+	client.close()
+	client.token_path = guest_token_path
+	status_changed.emit("guest_fallback")
+	client.open(server_url(), Time.get_ticks_msec())
 
 
 ## Disconnects unless there is a game or open room to keep (after giving the

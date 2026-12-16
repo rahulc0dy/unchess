@@ -7,6 +7,8 @@ extends RefCounted
 
 signal status_changed(status: String)        # offline | connecting | online
 signal message(msg: Dictionary)              # every server message after welcome
+signal ticket_refused                        # the server didn't accept our account ticket
+signal welcomed(msg: Dictionary)             # the server accepted our hello
 
 const PING_MS := 20000
 const SILENCE_MS := 50000                    # no word from the server: reconnect
@@ -17,6 +19,7 @@ var url := ""
 var debug_build := OS.is_debug_build()
 var name := "Guest"
 var token_path := "user://online.cfg"
+var ticket := ""                             # account ticket for the next hello (used once)
 var guest_id := ""
 var status := "offline"
 var last_error := ""
@@ -141,6 +144,8 @@ func poll(now_ms: int) -> void:
 
 func _hello_fields() -> Dictionary:
 	var f := {"v": Protocol.VERSION, "name": name}
+	if ticket != "":
+		f.ticket = ticket
 	var tok := _load_token()
 	if tok != "":
 		f.token = tok
@@ -153,12 +158,14 @@ func _receive(msg: Dictionary, now_ms: int) -> void:
 			if Protocol.valid_token(msg.get("token")):
 				_save_token(msg.token)
 			guest_id = str(msg.get("id", ""))
+			ticket = ""
 			_welcomed = true
 			_attempt = 0
 			_set_status("online")
 			for text in _outbox:
 				_ws.send_text(text)
 			_outbox.clear()
+			welcomed.emit(msg)
 		"pong":
 			pass
 		"closed":
@@ -171,6 +178,8 @@ func _receive(msg: Dictionary, now_ms: int) -> void:
 			last_error = code
 			if code in ["update_required", "replaced"]:
 				_want = false             # don't fight: the user must act
+			if code == "bad_ticket":
+				_refuse_ticket()
 			message.emit(msg)
 		_:
 			message.emit(msg)
@@ -201,6 +210,9 @@ func _lost(now_ms: int) -> void:
 			"replaced":
 				last_error = "replaced"
 				_want = false
+			"bad_ticket":
+				if ticket != "":
+					_refuse_ticket()
 	_reset()
 	if _want:
 		_retry_at = now_ms + BACKOFF_MS[mini(_attempt, BACKOFF_MS.size() - 1)]
@@ -208,6 +220,13 @@ func _lost(now_ms: int) -> void:
 		_set_status("connecting")
 	else:
 		_set_status("offline")
+
+
+func _refuse_ticket() -> void:
+	last_error = "bad_ticket"
+	ticket = ""
+	_want = false                 # the owner decides what to do next
+	ticket_refused.emit()
 
 
 func _reset() -> void:

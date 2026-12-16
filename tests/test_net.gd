@@ -575,3 +575,42 @@ func test_account_second_device_replaces(t) -> void:
 	t.ok(_until(func(): return not _raw_last(r2, "start").is_empty()), "the second phone gets the game")
 	t.ok(_until(func(): return _refusal(r) == "replaced"), "the first is told")
 	_teardown()
+
+
+func test_client_sends_ticket_once(t) -> void:
+	_setup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	var c := NetClient.new()
+	c.debug_build = true
+	c.token_path = "user://test_online_ticketed.cfg"
+	c.ticket = _ticket("42", "Rahul_1")
+	inbox[c] = []
+	clients.append(c)
+	c.open(_url(), Time.get_ticks_msec())
+	t.ok(_until(func(): return c.is_online()), "signed-in client connects")
+	t.eq(c.guest_id, "u:42", "as the account")
+	t.eq(c.ticket, "", "the ticket is used once")
+	c.close()
+	c.open(_url(), Time.get_ticks_msec())
+	t.ok(_until(func(): return c.is_online()), "reconnects")
+	t.eq(c.guest_id, "u:42", "with the resume token alone")
+	_teardown()
+
+
+func test_client_falls_back_to_guest_on_bad_ticket(t) -> void:
+	_setup()
+	srv.ticket_secret = SECRET_HEX.hex_decode()
+	var c := NetClient.new()
+	c.debug_build = true
+	c.token_path = "user://test_online_badticket.cfg"
+	c.ticket = _ticket("42", "Rahul_1", -10)
+	var refused := [false]
+	c.ticket_refused.connect(func(): refused[0] = true)
+	inbox[c] = []
+	clients.append(c)
+	c.open(_url(), Time.get_ticks_msec())
+	t.ok(_until(func(): return refused[0]), "the client is told its ticket was refused")
+	t.eq(c.last_error, "bad_ticket")
+	t.ok(_until(func(): return c.status == "offline"), "and doesn't retry the same ticket")
+	t.eq(c.ticket, "")
+	_teardown()
