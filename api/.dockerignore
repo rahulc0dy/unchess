@@ -1,0 +1,5 @@
+scripts
+Dockerfile
+.gdignore
+**/*_test.go
+**/testdata

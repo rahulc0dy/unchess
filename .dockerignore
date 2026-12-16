@@ -7,3 +7,6 @@ docs
 tests
 *.apk
 api
+android
+android_plugin
+addons/unchess_signin/bin
